@@ -2010,6 +2010,7 @@ function poListHtml(rows, invoiced) {
         const ord = l.aq !== '' && l.aq != null ? l.aq : l.q;
         return esc(l.it) + ' (' + (invoiced ? 'recd ' + esc(l.rcv) : esc(ord)) + ' ' + esc(l.uom) + ')';
       }).join(', ')}</div>
+      ${invoiced ? grnBillHtml(g.po, g.lines) : ''}
       <div class="filelinks">${fileLinks(g.pol, 'PO', 'PO ' + g.po)}${invoiced ? fileLinks(iv && iv.l, 'invoice', 'Invoice ' + g.po) : ''}</div>
     </article>`;
   }).join('');
