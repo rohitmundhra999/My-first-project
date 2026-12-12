@@ -1088,8 +1088,8 @@ async function loadHoNr(fresh, quiet) {
   saveLocal();
 }
 // ---------- GRN: came now / rejected / balance ----------
-let GRN = {};
-const loadGrn = () => api('grnGot').then((r) => { GRN = r.got; }).catch(() => {});
+let GRN = {}, BILLS = {};
+const loadGrn = () => api('grnGot').then((r) => { GRN = r.got; BILLS = r.bills || {}; }).catch(() => {});
 const grnHeadHtml = '<div class="sub">Challan no <input class="gno" maxlength="40"> Date <input type="date" class="gdt"> Photo <input type="file" accept="image/*" class="gph"></div>';
 function grnLine(l, po, attr, typed) {
   const k = l.row + '|' + l.o, ordered = Number(l.aq !== '' && l.aq != null ? l.aq : l.q) || 0;
@@ -1102,6 +1102,27 @@ function grnLine(l, po, attr, typed) {
     Rejected <input type="number" min="0" step="any" data-rej="${esc(k)}"> Reason <input maxlength="100" data-why="${esc(k)}"> Expiry <input type="date" data-exp="${esc(k)}">
     <label><input type="checkbox" data-close="${esc(k)}"> Balance not coming</label></details>`;
 }
+function grnBillHtml(po, lines) {
+  if (!lines.some((l) => GRN[l.o + '|' + po.toUpperCase()])) return '';
+  const bills = BILLS[po.toUpperCase()] || [];
+  return bills.map((b) => `<div class="sub">Bill ${esc(b.n)} · ${inr(b.a)} · <a href="${esc(b.l)}" target="_blank" rel="noopener">View</a></div>`).join('') +
+    `<details class="sub"><summary>${bills.length ? 'Add another bill' : 'Upload bill for what has come'}</summary>
+    Bill no <input class="bno" maxlength="40"> Date <input type="date" class="bdt"> Amount <input type="number" step="any" min="0" class="bam"> <input type="file" class="bfile" accept="image/*,application/pdf">
+    <button type="button" class="btn" data-grnbill="${esc(po)}">Upload bill</button></details>`;
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-grnbill]');
+  if (!b || !noPreview()) return;
+  const c = b.closest('article'), po = b.dataset.grnbill, f = c.querySelector('.bfile').files[0];
+  const invoiceNo = c.querySelector('.bno').value.trim(), date = c.querySelector('.bdt').value, amount = Number(c.querySelector('.bam').value);
+  if (!invoiceNo || !date || !(amount > 0) || !f) return toast('Enter bill number, date and amount, and choose the bill.', true);
+  run('storeInvoice', async () => {
+    const x = f.type === 'application/pdf' ? { type: f.type, data: (await readAsDataUrl(f)).split(',')[1] } : await shrinkImage(f, 1600, 0.75);
+    await api('storeInvoice', { po, invoiceNo, date, amount, file: { type: x.type, data: x.data }, extra: true });
+    toast(`Bill ${invoiceNo} uploaded for PO ${po}.`);
+    if (state.tab === 'honr') await loadHoNr(true); else await loadStore(true, state.gen).then(() => renderStore(true));
+  });
+});
 function grnSave(g, attr, typed, reload) {
   const q = (name, k) => document.querySelector(`[${name}="${CSS.escape(k)}"]`);
   const card = q(attr, g.lines[0].row + '|' + g.lines[0].o)?.closest('article');
@@ -1150,6 +1171,7 @@ function renderHoNr() {
       <div class="sub">${esc(g.u)} · ${esc(g.ven || 'Vendor not given')} · ${fmtDate(g.d)}${g.amt ? ' · ' + inr(g.amt) : ''}${g.pol ? ` · <a href="${esc(g.pol)}" target="_blank" rel="noopener">View PO</a>` : ''}</div>
       ${grnHeadHtml}
       ${g.lines.map((l) => grnLine(l, g.po, 'data-hrq', H.rq)).join('')}
+      ${grnBillHtml(g.po, g.lines)}
       <div class="formfoot" style="margin:8px 0 0"><span></span><button class="btn primary" data-hrecv="${esc(g.u + '|' + g.po)}">Save received</button></div>
     </article>`;
   }).join('') : '<p class="empty">No material pending for these filters.</p>';
@@ -1905,6 +1927,7 @@ function receiveHtml() {
       <div class="sub">${esc(g.ven || 'Vendor not given')} · ${fmtDate(g.d)}${g.amt ? ' · ' + inr(g.amt) : ''}${g.pol ? ` · <a href="${esc(g.pol)}" target="_blank" rel="noopener">View PO</a>` : ''}</div>
       ${grnHeadHtml}
       ${g.lines.map((l) => grnLine(l, g.po, 'data-rq', sv.rq)).join('')}
+      ${grnBillHtml(g.po, g.lines)}
       <div class="formfoot storeact" style="margin:8px 0 0"><span></span><button class="btn primary" data-recv="${esc(g.po)}">Save received</button></div>
     </article>`;
   }).join('');
