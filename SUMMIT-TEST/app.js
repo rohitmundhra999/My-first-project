@@ -2072,7 +2072,7 @@ function submitRequest() {
 function saveReceived(po) {
   if (!noPreview()) return;
   const g = toReceive().find((x) => x.po === po);
-  if (g) grnSave(g, 'data-rq', sv.rq, () => loadStore(true, state.gen));
+  if (g) grnSave(g, 'data-rq', sv.rq, () => loadStore(true, state.gen).then(() => renderStore(true)));
 
 }
 
