@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Summit TEST</title>
+<meta name="theme-color" content="#85161b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png?v=2">
+<link rel="apple-touch-icon" href="icon-192.png?v=2">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Summit TEST">
+<link rel="stylesheet" href="styles.css?v=20261126a">
+<script src="config.js?v=test1"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+<div style="background:#ffd54f;color:#000;text-align:center;font-weight:700;padding:4px">TEST COPY – not the live app</div>
+<header class="bar">
+  <div>
+    <h1>Summit Procurement <span id="modeTag" class="mode" title="Using Copy of NONLOCAL PURCHASES" hidden>TRIAL</span></h1>
+    <p id="who" class="sub"></p>
+  </div>
+  <div class="hlogo"><img src="logo.png?v=1" alt="Summit Hotels &amp; Resorts"></div>
+  <div class="bar-actions">
+    <button id="btnRefresh" class="btn ghost" hidden aria-label="Refresh">↻</button>
+    <button id="btnSignOut" class="btn ghost" hidden>Sign out</button>
+  </div>
+</header>
+
+<div id="viewAsBar" class="viewas" hidden>
+  <label for="viewAsPick">View app as</label>
+  <select id="viewAsPick"></select>
+  <span id="previewNote" class="previewnote" hidden>Preview · read-only</span>
+</div>
+
+<div id="banner" class="banner" hidden></div>
+<div id="checkBar" class="checkbar" hidden></div>
+
+<main>
+  <section id="signin" class="center" hidden>
+    <h2>Sign in</h2>
+    <p class="sub">Use your @summithotels.in Google account.</p>
+    <div id="gsiButton"></div>
+    <p id="signinMsg" class="err"></p>
+  </section>
+
+  <section id="loading" class="center"><p class="sub">Loading…</p></section>
+
+  <section id="app" hidden>
+    <nav class="tabs" role="tablist">
+      <button id="tabStore" data-tab="store" hidden>Store <span class="count"></span></button>
+      <button id="tabAssign" data-tab="assign" hidden>Assign approver <span class="count"></span></button>
+      <button id="tabPO" data-tab="po" hidden>Make PO <span class="count"></span></button>
+      <button id="tabGoods" data-tab="goods" hidden>Status of goods <span class="count"></span></button>
+      <button id="tabHoNr" data-tab="honr" hidden>Material not received <span class="count"></span></button>
+      <button id="tabHoInv" data-tab="hoinv" hidden>Upload invoice <span class="count"></span></button>
+      <button id="tabRates" data-tab="rates" hidden>Check rates</button>
+      <button id="tabApprove" data-tab="approve" hidden>To approve <span class="count"></span></button>
+      <button id="tabReports" data-tab="reports">Reports</button>
+      <button id="tabVendorsHub" data-tab="vendors" hidden>Vendors</button>
+    </nav>
+
+    <!-- Storekeeper: only the lines of the chosen unit; the server checks the unit on every action -->
+    <div id="viewStore" hidden>
+      <div class="storehead">
+        <label for="storeUnit">Unit</label>
+        <select id="storeUnit" aria-label="Unit"></select>
+        <span id="storeUnitOnly" class="unitonly" hidden></span>
+      </div>
+      <p id="storeNote" class="sub storenote" hidden></p>
+      <div class="seg" role="group" aria-label="Store activity">
+        <button data-stype="raise" class="on">New request</button>
+        <button data-stype="receive">Not received <span class="count" id="cReceive"></span></button>
+        <button data-stype="invoice">Invoice pending <span class="count" id="cInvoice"></span></button>
+        <button data-stype="status">My requests</button>
+        <button data-stype="reports">Reports</button>
+      </div>
+      <div id="storeBody"><p class="empty">Loading…</p></div>
+      <div id="storeRepSlot"></div>
+      <p class="sub asof" id="storeAsOf"></p>
+    </div>
+
+    <!-- HO in-charge: make PO for approved lines (same as the sheet's P.O tab) -->
+    <div id="viewPO" hidden>
+      <div class="storehead">
+        <label for="poUnit">Hotel</label>
+        <select id="poUnit" aria-label="Hotel"></select>
+      </div>
+      <div id="poPhones"></div>
+      <div id="poBody"><p class="empty">Loading…</p></div>
+      <p class="sub asof" id="poAsOf"></p>
+    </div>
+
+    <!-- HO in-charge: check rates — last purchase rate + GST; AI compares a vendor quotation -->
+    <div id="viewRates" hidden>
+      <h3 class="sect">Last purchase rate</h3>
+      <div class="assignbar"><input id="rtSearch" type="search" list="rtNames" placeholder="Type item name" aria-label="Item name" autocomplete="off"></div>
+      <datalist id="rtNames"></datalist>
+      <div id="rtList"></div>
+      <h3 class="sect">Compare a vendor quotation (AI)</h3>
+      <label class="field">Upload screenshot, PDF or Excel from the vendor<input id="rtFile" type="file" accept="image/*,application/pdf,.xlsx,.xls,.csv"></label>
+      <div id="rtCmp"></div>
+      <div class="dl" id="rtDl" hidden aria-label="Download this comparison">
+        <span class="sub">Download</span>
+        <button class="btn sm" data-dl="cr" data-fmt="xlsx">Excel</button>
+        <button class="btn sm" data-dl="cr" data-fmt="pdf">PDF</button>
+        <span class="sub">Share</span>
+        <button class="btn sm" data-share="cr" data-fmt="pdf">PDF</button>
+        <button class="btn sm" data-share="cr" data-fmt="xlsx">Excel</button>
+        <button class="btn sm" data-share="cr" data-fmt="png">Snapshot</button>
+      </div>
+      <p class="sub asof" id="rtAsOf"></p>
+    </div>
+
+    <!-- HO in-charge: material not received of any unit; HO can mark it received -->
+    <div id="viewHoNr" hidden>
+      <div class="assignbar">
+        <select id="hrUnit" aria-label="Unit"></select>
+        <select id="hrVendor" aria-label="Vendor"></select>
+      </div>
+      <div id="hrBody"><p class="empty">Loading…</p></div>
+      <p class="sub asof" id="hrAsOf"></p>
+    </div>
+
+    <!-- HO in-charge: upload the invoice of any unit's PO (unit-wise and vendor-wise drop-downs) -->
+    <div id="viewHoInv" hidden>
+      <div class="assignbar">
+        <select id="hiUnit" aria-label="Unit"></select>
+        <select id="hiVendor" aria-label="Vendor"></select>
+      </div>
+      <div id="hiBody"><p class="empty">Loading…</p></div>
+      <p class="sub asof" id="hiAsOf"></p>
+    </div>
+
+    <!-- HO in-charge: status of goods of every PO made, with a document -->
+    <div id="viewGoods" hidden>
+      <div class="assignbar">
+        <select id="gUnit" aria-label="Unit"></select>
+        <select id="gVendor" aria-label="Vendor"></select>
+        <select id="gStatus" aria-label="Status"></select>
+        <input id="gSearch" type="search" placeholder="Search PO, vendor or item" aria-label="Search">
+      </div>
+      <div class="assignbar">
+        <label class="selall"><input type="checkbox" id="gAll"> Select all</label>
+        <span id="gCount" class="sub"></span>
+        <button id="gPdf" class="btn sm">PDF</button>
+        <button id="gSnap" class="btn sm">Snapshot</button>
+      </div>
+      <div id="goodsBody"><p class="empty">Loading…</p></div>
+      <p class="sub asof" id="goodsAsOf"></p>
+    </div>
+
+    <!-- HO in-charge -->
+    <div id="viewAssign" hidden>
+      <div class="assignbar">
+        <select id="aUnit" aria-label="Unit"></select>
+        <label class="selall"><input type="checkbox" id="aAll"> Select all</label>
+        <button id="aPdf" class="btn sm">PDF</button>
+        <button id="aSnap" class="btn sm">Snapshot</button>
+      </div>
+      <h2 class="section">Needs an approver</h2>
+      <div id="listUnassigned"></div>
+      <details class="waiting">
+        <summary>Waiting for approver <span id="waitingCount" class="count"></span></summary>
+        <p class="sub pad">Already sent to an approver but not decided yet. Change the approver and tap Send to send a line to someone else.</p>
+        <div id="listWaiting"></div>
+      </details>
+      <div class="dock" id="assignDock" hidden>
+        <span id="assignCount"></span>
+        <select id="approverPick" aria-label="Approver"></select>
+        <button id="btnAssign" class="btn primary">Send</button>
+        <div style="flex-basis:100%;height:0"></div>
+        <label class="sub" for="oboPick">On behalf of</label>
+        <select id="oboPick" aria-label="Approve on behalf of"></select>
+        <button class="btn sm primary" data-obobulk="Approved">Approve</button>
+        <button class="btn sm" data-obobulk="On Hold">Hold</button>
+        <button class="btn sm danger" data-obobulk="Rejected">Reject</button>
+      </div>
+    </div>
+
+    <!-- Approver -->
+    <div id="viewApprove" hidden>
+      <h2 class="section">Waiting for your decision</h2>
+      <div class="assignbar" id="pAllWrap" hidden>
+        <select id="pUnit" aria-label="Unit"></select>
+        <label class="selall"><input type="checkbox" id="pAll"> Select all</label>
+      </div>
+      <div id="listPending"></div>
+      <h2 class="section" id="holdTitle" hidden>On hold</h2>
+      <div id="listHold"></div>
+      <div class="dock" id="approveDock" hidden>
+        <span id="approveCount"></span>
+        <button class="btn" data-bulk="On Hold">Hold</button>
+        <button class="btn danger" data-bulk="Rejected">Reject</button>
+        <button class="btn primary" data-bulk="Approved">Approve</button>
+      </div>
+    </div>
+    <!-- Reports (everyone) -->
+    <div id="viewReports" hidden>
+      <div class="seg" role="group" aria-label="Report">
+        <button data-rtype="nr" class="on">Material not received</button>
+        <button data-rtype="ip">Invoice pending</button>
+        <button data-rtype="gs">Status of goods</button>
+        <button data-rtype="dec">Approval report</button>
+      </div>
+      <div id="poReport">
+      <div class="filters">
+        <select id="fCluster" aria-label="Cluster"></select>
+        <select id="fUnit" aria-label="Unit"></select>
+        <select id="fVendor" aria-label="Vendor"></select>
+        <select id="fMonth" aria-label="Month"></select>
+        <select id="fAge" aria-label="Pending for">
+          <option value="">Any age</option>
+          <option value="7">Over 7 days</option>
+          <option value="15">Over 15 days</option>
+          <option value="30">Over 30 days</option>
+          <option value="60">Over 60 days</option>
+        </select>
+        <input id="fSearch" type="search" placeholder="Search PO, vendor or item" aria-label="Search">
+      </div>
+      <div class="tiles">
+        <div class="tile"><span class="sub">POs</span><b id="tPos">–</b></div>
+        <div class="tile"><span class="sub">PO amount</span><b id="tAmt">–</b></div>
+        <div class="tile"><span class="sub">Oldest</span><b id="tOld">–</b></div>
+      </div>
+      <div class="rbar">
+        <div class="seg sm" role="group" aria-label="View">
+          <button data-rview="list" class="on">PO list</button>
+          <button data-rview="matrix">Unit × month</button>
+        </div>
+        <select id="fSort" aria-label="Sort">
+          <option value="old">Oldest first</option>
+          <option value="new">Newest first</option>
+          <option value="amt">Highest amount</option>
+          <option value="unit">By unit</option>
+        </select>
+        <button id="btnClear" class="btn sm ghost">Clear filters</button>
+      </div>
+      <div id="repBody"><p class="empty">Loading report…</p></div>
+      <div class="dl" aria-label="Download this report">
+        <span class="sub">Download</span>
+        <button class="btn sm" data-dl="rep" data-fmt="xlsx">Excel</button>
+        <button class="btn sm" data-dl="rep" data-fmt="pdf">PDF</button>
+        <span class="sub">Share</span>
+        <button class="btn sm" data-share="rep" data-fmt="pdf">PDF</button>
+        <button class="btn sm" data-share="rep" data-fmt="xlsx">Excel</button>
+        <button class="btn sm" data-share="rep" data-fmt="png">Snapshot</button>
+      </div>
+      <p class="sub asof" id="repAsOf"></p>
+      </div>
+
+    <!-- Approval report: every decision with approver and reason -->
+    <div id="viewDecisions" hidden>
+      <div class="filters">
+        <select id="dApprover" aria-label="Approver"></select>
+        <select id="dStatus" aria-label="Status"></select>
+        <select id="dCluster" aria-label="Cluster"></select>
+        <select id="dUnit" aria-label="Unit"></select>
+        <select id="dMonth" aria-label="Month"></select>
+        <input id="dSearch" type="search" placeholder="Search order no, item or reason" aria-label="Search">
+      </div>
+      <div class="tiles four" id="dTiles"></div>
+      <div class="rbar">
+        <div class="seg sm" role="group" aria-label="View">
+          <button data-dview="list" class="on">Line list</button>
+          <button data-dview="summary">By approver</button>
+        </div>
+        <button id="dClear" class="btn sm ghost">Clear filters</button>
+      </div>
+      <div id="decBody"><p class="empty">Loading report…</p></div>
+      <div class="dl" aria-label="Download this report">
+        <span class="sub">Download</span>
+        <button class="btn sm" data-dl="dec" data-fmt="xlsx">Excel</button>
+        <button class="btn sm" data-dl="dec" data-fmt="pdf">PDF</button>
+        <span class="sub">Share</span>
+        <button class="btn sm" data-share="dec" data-fmt="pdf">PDF</button>
+        <button class="btn sm" data-share="dec" data-fmt="xlsx">Excel</button>
+        <button class="btn sm" data-share="dec" data-fmt="png">Snapshot</button>
+      </div>
+      <p class="sub asof" id="decAsOf"></p>
+    </div>
+
+    <!-- Status of goods report -->
+    <div id="viewGoodsRep" hidden>
+      <div class="filters">
+        <select id="gsCluster" aria-label="Cluster"></select>
+        <select id="gsUnit" aria-label="Unit"></select>
+        <select id="gsVendor" aria-label="Vendor"></select>
+        <select id="gsStatus" aria-label="Status"></select>
+        <input id="gsSearch" type="search" placeholder="Search PO, vendor, item or remark" aria-label="Search">
+      </div>
+      <div class="rbar"><span id="gsTotal" class="sub"></span><button id="gsClear" class="btn sm ghost">Clear filters</button></div>
+      <div id="gsBody"><p class="empty">Loading report…</p></div>
+      <div class="dl" aria-label="Download this report">
+        <span class="sub">Download</span>
+        <button class="btn sm" data-dl="gs" data-fmt="xlsx">Excel</button>
+        <button class="btn sm" data-dl="gs" data-fmt="pdf">PDF</button>
+        <span class="sub">Share</span>
+        <button class="btn sm" data-share="gs" data-fmt="pdf">PDF</button>
+        <button class="btn sm" data-share="gs" data-fmt="xlsx">Excel</button>
+        <button class="btn sm" data-share="gs" data-fmt="png">Snapshot</button>
+      </div>
+      <p class="sub asof" id="gsAsOf"></p>
+    </div>
+    </div>
+    <!-- Vendors (HO + admin): vendor information, invoices report, PO report -->
+    <div id="viewVendorHub" hidden>
+      <div class="seg" role="group" aria-label="Vendors">
+        <button data-vtab="info" class="on">Vendor information</button>
+        <button data-vtab="inv">Invoices report</button>
+        <button data-vtab="po">PO report</button>
+      </div>
+    <div id="viewInvoices" hidden>
+      <div class="filters">
+        <div class="sugwrap"><input id="iVendor" type="search" placeholder="All vendors – type to search" aria-label="Vendor" autocomplete="off"><div id="iSug" class="sug" role="listbox" hidden></div></div>
+        <select id="iUnit" aria-label="Unit"></select>
+        <input id="iSearch" type="search" placeholder="Search invoice no, PO no, vendor or unit" aria-label="Search invoice">
+      </div>
+      <div class="rbar"><span id="iTotal" class="sub"></span><button id="iClear" class="btn sm ghost">Clear filters</button></div>
+      <div class="stmtbar" id="iStmtBar"><label class="btn sm primary">Check vendor statement (AI)<input id="iStmtFile" type="file" accept="image/*,application/pdf,.xlsx,.xls,.csv,.zip,application/zip" multiple hidden></label>
+        <span class="sub">Pick the vendor above, then upload their statements (PDF, photo, Excel or zip; many files can be picked at once). Pick a unit to check only that unit.</span></div>
+      <div id="iStmt"></div>
+      <div id="iBody"><p class="empty">Loading invoices…</p></div>
+      <div class="dl" aria-label="Download this report">
+        <span class="sub">Download</span>
+        <button class="btn sm" data-dl="inv" data-fmt="xlsx">Excel</button>
+        <button class="btn sm" data-dl="inv" data-fmt="pdf">PDF</button>
+        <span class="sub">Share</span>
+        <button class="btn sm" data-share="inv" data-fmt="pdf">PDF</button>
+        <button class="btn sm" data-share="inv" data-fmt="xlsx">Excel</button>
+        <button class="btn sm" data-share="inv" data-fmt="png">Snapshot</button>
+      </div>
+    </div>
+    <div id="viewVendors" hidden>
+      <div class="filters">
+        <select id="vSel" aria-label="Vendor"></select>
+        <input id="vSearch" type="search" placeholder="Search vendor, address, phone or email" aria-label="Search vendor">
+      </div>
+      <div class="rbar"><span id="vTotal" class="sub"></span><button id="vClear" class="btn sm ghost">Clear filters</button></div>
+      <div id="vBody"><p class="empty">Loading vendors…</p></div>
+      <div class="dl" aria-label="Download this report">
+        <span class="sub">Download</span>
+        <button class="btn sm" data-dl="ven" data-fmt="xlsx">Excel</button>
+        <button class="btn sm" data-dl="ven" data-fmt="pdf">PDF</button>
+        <span class="sub">Share</span>
+        <button class="btn sm" data-share="ven" data-fmt="pdf">PDF</button>
+        <button class="btn sm" data-share="ven" data-fmt="xlsx">Excel</button>
+        <button class="btn sm" data-share="ven" data-fmt="png">Snapshot</button>
+      </div>
+    </div>
+    <div id="viewPoRep" hidden>
+      <div class="filters">
+        <div class="sugwrap"><input id="pVendor" type="search" placeholder="All vendors – type to search" aria-label="Vendor" autocomplete="off"><div id="pSug" class="sug" role="listbox" hidden></div></div>
+        <select id="pUnitF" aria-label="Unit"></select>
+        <select id="pStat" aria-label="Invoice status">
+          <option value="">All POs</option>
+          <option value="Invoiced">Invoiced</option>
+          <option value="Invoice pending">Invoice pending</option>
+          <option value="Cancelled">Cancelled</option>
+        </select>
+        <select id="pMonth" aria-label="Month"></select>
+        <input id="pSearch" type="search" placeholder="Search PO no, vendor, unit or invoice no" aria-label="Search PO">
+      </div>
+      <div class="tiles four" id="pTiles"></div>
+      <div class="rbar"><span id="pTotal" class="sub"></span><button id="pClear" class="btn sm ghost">Clear filters</button></div>
+      <div id="pBody"><p class="empty">Loading POs…</p></div>
+      <div class="dl" aria-label="Download this report">
+        <span class="sub">Download</span>
+        <button class="btn sm" data-dl="por" data-fmt="xlsx">Excel</button>
+        <button class="btn sm" data-dl="por" data-fmt="pdf">PDF</button>
+        <span class="sub">Share</span>
+        <button class="btn sm" data-share="por" data-fmt="pdf">PDF</button>
+        <button class="btn sm" data-share="por" data-fmt="xlsx">Excel</button>
+        <button class="btn sm" data-share="por" data-fmt="png">Snapshot</button>
+      </div>
+    </div>
+    </div>
+  </section>
+</main>
+
+<div id="remarkBox" class="modal" hidden>
+  <form class="sheet" id="remarkForm">
+    <h2 id="remarkTitle">Reason for rejection</h2>
+    <p class="sub" id="remarkWhat"></p>
+    <textarea id="remarkText" rows="2" maxlength="150" placeholder="e.g. Stock is enough for this month" aria-label="Reason for rejection"></textarea>
+    <p class="sub" id="remarkCount">0 / 10 words</p>
+    <div class="btns">
+      <button type="button" class="btn ghost" id="remarkCancel">Cancel</button>
+      <button type="submit" class="btn danger" id="remarkOk" disabled>Reject</button>
+    </div>
+  </form>
+</div>
+
+<div id="toast" class="toast" role="status" hidden></div>
+<script type="module" src="app.js?v=test1"></script>
+</body>
+</html>
