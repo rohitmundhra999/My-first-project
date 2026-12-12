@@ -1507,8 +1507,9 @@ async function exportRequirement(kind) {
     if (!h) return `Bill to (${u}): details not found`;
     return `Bill to (${u}): ${h[1]}${h[3] ? ', ' + h[3].replace(/\s*\n\s*/g, ', ') : ''}${h[4] ? ' · Ph ' + h[4] : ''}${h[2] ? ' · GSTIN ' + h[2] : ''}`;
   });
-  const head = ['#', 'Unit', 'Item', 'Qty', 'UOM', 'Category'];
-  const body = ls.map((l, i) => [i + 1, l.unit, l.item, l.qty === '' ? '' : String(l.qty), l.uom, l.category || '']);
+  const stockText = (l) => (l.stock && l.stock.qty !== '' ? `${l.stock.qty} ${l.stock.uom || ''}`.trim() : 'not given');
+  const head = ['#', 'Unit', 'Item', 'Qty', 'UOM', 'Stock in hand', 'Category'];
+  const body = ls.map((l, i) => [i + 1, l.unit, l.item, l.qty === '' ? '' : String(l.qty), l.uom, stockText(l), l.category || '']);
   if (kind === 'pdf') {
     try { await loadLibs('pdf'); } catch (e) { return toast(e.message, true); }
     const { jsPDF } = window.jspdf;
@@ -1522,7 +1523,7 @@ async function exportRequirement(kind) {
     return shareFile(doc.output('blob'), `Requirement ${stamp}.pdf`);
   }
   // Snapshot: the same table drawn as a picture (PNG)
-  const W = [40, 190, 420, 80, 80, 170], pad = 10, rowH = 34, width = W.reduce((a, b) => a + b, 0) + pad * 2;
+  const W = [40, 190, 420, 80, 80, 140, 170], pad = 10, rowH = 34, width = W.reduce((a, b) => a + b, 0) + pad * 2;
   const mc = document.createElement('canvas').getContext('2d'); mc.font = 'bold 15px system-ui, sans-serif';
   const wrap = (t, w) => { const out = []; let line = ''; String(t).split(' ').forEach((wd) => { const tr = line ? line + ' ' + wd : wd; if (mc.measureText(tr).width > w && line) { out.push(line); line = wd; } else line = tr; }); if (line) out.push(line); return out; };
   const billLines = bill.flatMap((b) => wrap(b, width - pad * 2));
