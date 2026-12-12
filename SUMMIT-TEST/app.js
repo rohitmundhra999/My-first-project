@@ -1863,7 +1863,7 @@ function renderStore(force) {
   if (!hasStore()) return;
   if (!grnAsked) { grnAsked = true; loadGrn().then(() => renderStore()); }   // the saved copy opens without receipts
   const busyForm = $('storeBody').contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
-  if (!force && sv.view !== 'raise' && (busyForm || (sv.view === 'invoice' && sv.inv))) return;   // background refresh: don't wipe what is being typed
+  if (!force && sv.view !== 'raise' && (busyForm || (sv.view === 'invoice' && sv.inv) || $('storeBody').querySelector('details[open] .bfile'))) return;   // background refresh: don't wipe what is being typed
   document.querySelectorAll('[data-stype]').forEach((b) => b.classList.toggle('on', b.dataset.stype === sv.view));
   const loaded = !!sv.data;
   $('cReceive').textContent = loaded ? toReceive().length || '' : '';
