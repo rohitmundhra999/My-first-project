@@ -1108,7 +1108,7 @@ function grnBillHtml(po, lines) {
   return bills.map((b) => `<div class="sub">Bill ${esc(b.n)} · ${inr(b.a)} · <a href="${esc(b.l)}" target="_blank" rel="noopener">View</a></div>`).join('') +
     `<details class="sub"><summary>${bills.length ? 'Add another bill' : 'Upload bill for what has come'}</summary>
     Bill no <input class="bno" maxlength="40"> Date <input type="date" class="bdt"> Amount <input type="number" step="any" min="0" class="bam"> <input type="file" class="bfile" accept="image/*,application/pdf">
-    <button type="button" class="btn" data-grnbill="${esc(po)}">Upload bill</button></details>`;
+    <div class="aihint sub"></div><button type="button" class="btn" data-grnbill="${esc(po)}">Upload bill</button></details>`;
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-grnbill]');
@@ -1122,6 +1122,21 @@ document.addEventListener('click', (e) => {
     toast(`Bill ${invoiceNo} uploaded for PO ${po}.`);
     if (state.tab === 'honr') await loadHoNr(true); else await loadStore(true, state.gen).then(() => renderStore(true));
   });
+});
+// AI reads the chosen bill and fills number, date and amount (same server call as the normal bill form)
+document.addEventListener('change', async (e) => {
+  const t = e.target;
+  if (!t.matches('.bfile') || !t.files[0]) return;
+  const c = t.closest('details'), hint = c.querySelector('.aihint');
+  hint.textContent = '✨ Reading the bill with AI…';
+  try {
+    const f = await fileForUpload(t.files[0]);
+    const r = await api('readInvoice', { file: { type: f.type, data: f.data } });
+    if (r.invoiceNo) c.querySelector('.bno').value = r.invoiceNo;
+    if (r.date) c.querySelector('.bdt').value = r.date;
+    if (r.amount > 0) c.querySelector('.bam').value = r.amount;
+    hint.textContent = '✨ AI filled the details. Please check before uploading.';
+  } catch (err) { hint.textContent = (err && err.message) || 'AI could not read this bill. Please type the details.'; }
 });
 function grnSave(g, attr, typed, reload) {
   const q = (name, k) => document.querySelector(`[${name}="${CSS.escape(k)}"]`);
