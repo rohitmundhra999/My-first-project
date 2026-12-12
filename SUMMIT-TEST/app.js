@@ -1080,11 +1080,50 @@ function setupHoInvEvents() {
 
 // ---------- HO: material not received (any unit), receive like the store ----------
 async function loadHoNr(fresh, quiet) {
+  await loadGrn();
   const H = state.hr;
   if (!quiet) { if (H.data) renderHoNr(); else $('hrBody').innerHTML = '<p class="empty">Loading… this can take a few seconds.</p>'; }
   try { H.data = await api('hoReceiveList', fresh ? { fresh: true } : {}); } catch (e) { return quiet ? null : handleError(e); }
   if (state.tab === 'honr' && !document.querySelector('#hrBody input:focus')) renderHoNr();
   saveLocal();
+}
+// ---------- GRN: came now / rejected / balance ----------
+let GRN = {};
+const loadGrn = () => api('grnGot').then((r) => { GRN = r.got; }).catch(() => {});
+const grnHeadHtml = '<div class="sub">Challan no <input class="gno" maxlength="40"> Date <input type="date" class="gdt"> Photo <input type="file" accept="image/*" class="gph"></div>';
+function grnLine(l, po, attr, typed) {
+  const k = l.row + '|' + l.o, ordered = Number(l.aq !== '' && l.aq != null ? l.aq : l.q) || 0;
+  const had = GRN[l.o + '|' + po.toUpperCase()] || 0, bal = Math.max(0, +(ordered - had).toFixed(3));
+  return `<div class="rline">
+    <div class="lmain"><span class="item">${esc(l.it)}</span><span class="sub">Ordered ${esc(ordered)} ${esc(l.uom)}${had ? ` · Came earlier ${had} · Balance ${bal}` : ''} · ${esc(l.o)}</span></div>
+    <label class="qty">Came now <input type="number" inputmode="decimal" min="0" step="any" ${attr}="${esc(k)}" value="${esc(k in typed ? typed[k] : bal)}" aria-label="Quantity of ${esc(l.it)} that came now"></label>
+  </div>
+  <details class="sub"><summary>Rejected / expiry / balance not coming</summary>
+    Rejected <input type="number" min="0" step="any" data-rej="${esc(k)}"> Reason <input maxlength="100" data-why="${esc(k)}"> Expiry <input type="date" data-exp="${esc(k)}">
+    <label><input type="checkbox" data-close="${esc(k)}"> Balance not coming</label></details>`;
+}
+function grnSave(g, attr, typed, reload) {
+  const q = (name, k) => document.querySelector(`[${name}="${CSS.escape(k)}"]`);
+  const card = q(attr, g.lines[0].row + '|' + g.lines[0].o)?.closest('article');
+  if (!card) return;
+  const items = [], over = [];
+  for (const l of g.lines) {
+    const k = l.row + '|' + l.o, came = Number(q(attr, k).value || 0), rej = Number(q('data-rej', k).value || 0), close = q('data-close', k).checked;
+    if (came < 0 || rej < 0) return toast(`Quantity cannot be below 0 for ${l.it}.`, true);
+    if (!came && !rej && !close) continue;
+    if ((GRN[l.o + '|' + g.po.toUpperCase()] || 0) + came > Number(l.aq !== '' && l.aq != null ? l.aq : l.q)) over.push(l.it);
+    items.push({ row: l.row, orderNo: l.o, qty: came, rej, why: q('data-why', k).value.trim(), exp: q('data-exp', k).value, close });
+  }
+  if (!items.length) return toast('Enter what came for at least one item.', true);
+  if (over.length && !confirm(`More than ordered for: ${over.join(', ')}. Save anyway?`)) return;
+  const file = card.querySelector('.gph').files[0], challanNo = card.querySelector('.gno').value.trim(), challanDate = card.querySelector('.gdt').value;
+  run('storeReceive', async () => {
+    const photo = file ? await shrinkImage(file, 1600, 0.7) : null;
+    const r = await api('storeReceive', { items, challanNo, challanDate, photo: photo && { type: photo.type, data: photo.data } });
+    items.forEach((i) => delete typed[i.row + '|' + i.orderNo]);
+    toast(`${r.grn}: saved ${r.received} item${r.received === 1 ? '' : 's'} for PO ${g.po}.` + skippedText(r.skipped), r.skipped.length > 0);
+    await reload();
+  });
 }
 function hoNrGroups() {
   const H = state.hr, map = new Map();
@@ -1109,44 +1148,17 @@ function renderHoNr() {
     return `<article class="card">
       <div class="top"><h3>PO ${esc(g.po)}</h3><span class="age ${days > 30 ? 'bad' : days > 15 ? 'warn' : ''}">${days} days</span></div>
       <div class="sub">${esc(g.u)} · ${esc(g.ven || 'Vendor not given')} · ${fmtDate(g.d)}${g.amt ? ' · ' + inr(g.amt) : ''}${g.pol ? ` · <a href="${esc(g.pol)}" target="_blank" rel="noopener">View PO</a>` : ''}</div>
-      ${g.lines.map((l) => {
-        const k = l.row + '|' + l.o, ordered = l.aq !== '' && l.aq != null ? l.aq : l.q;
-        const v = k in H.rq ? H.rq[k] : ordered;
-        return `<div class="rline">
-          <div class="lmain"><span class="item">${esc(l.it)}</span><span class="sub">Ordered ${esc(ordered)} ${esc(l.uom)} · ${esc(l.o)}</span></div>
-          <label class="qty">Recd <input type="number" inputmode="decimal" min="0" step="any" data-hrq="${esc(k)}" value="${esc(v)}" aria-label="Received quantity of ${esc(l.it)}"></label>
-        </div>`;
-      }).join('')}
+      ${grnHeadHtml}
+      ${g.lines.map((l) => grnLine(l, g.po, 'data-hrq', H.rq)).join('')}
       <div class="formfoot" style="margin:8px 0 0"><span></span><button class="btn primary" data-hrecv="${esc(g.u + '|' + g.po)}">Save received</button></div>
     </article>`;
   }).join('') : '<p class="empty">No material pending for these filters.</p>';
 }
 function hoSaveReceived(key) {
   if (!noPreview()) return;
-  const H = state.hr, g = hoNrGroups().find((x) => x.u + '|' + x.po === key);
-  if (!g) return;
-  const items = [];
-  for (const l of g.lines) {
-    const k = l.row + '|' + l.o;
-    const input = document.querySelector(`[data-hrq="${CSS.escape(k)}"]`);
-    const v = input ? input.value.trim() : '';
-    if (v === '') continue;
-    const n = Number(v);
-    if (!(n > 0)) return toast(`Enter a quantity above 0 for ${l.it}, or clear the box.`, true);
-    items.push({ row: l.row, orderNo: l.o, qty: n, it: l.it, ordered: l.aq !== '' && l.aq != null ? Number(l.aq) : Number(l.q) });
-  }
-  if (!items.length) return toast('Enter the received quantity for at least one item.', true);
-  const over = items.filter((i) => i.qty > i.ordered);
-  if (over.length && !confirm(`More than ordered for: ${over.map((i) => i.it).join(', ')}. Save anyway?`)) return;
-  run('storeReceive', async () => {
-    const r = await api('storeReceive', { items: items.map(({ row, orderNo, qty }) => ({ row, orderNo, qty })) });
-    const ok = new Set(items.map((i) => i.row));
-    (r.skipped || []).forEach((s) => { const it = items.find((i) => i.orderNo === s.orderNo); if (it) ok.delete(it.row); });
-    H.data.lines = H.data.lines.filter((l) => !ok.has(l.row));
-    items.forEach((i) => delete H.rq[i.row + '|' + i.orderNo]);
-    toast(`${r.received} item${r.received === 1 ? '' : 's'} marked received for PO ${g.po}.` + skippedText(r.skipped), r.skipped.length > 0);
-    renderHoNr();
-  });
+  const g = hoNrGroups().find((x) => x.u + '|' + x.po === key);
+  if (g) grnSave(g, 'data-hrq', state.hr.rq, () => loadHoNr(true));
+
 }
 function setupHoNrEvents() {
   $('hrUnit').onchange = (e) => { state.hr.unit = e.target.value; state.hr.vendor = ''; renderHoNr(); };
@@ -1738,6 +1750,7 @@ function changeStoreUnit(u) {
 }
 
 async function loadStore(fresh, gen) {
+  await loadGrn();
   const unit = sv.unit;
   const want = { store: { unit, v: !fresh && sv.byUnit[unit] ? sv.byUnit[unit].v : '' } };
   if (!sv.base) want.base = true;
@@ -1890,14 +1903,8 @@ function receiveHtml() {
     return `<article class="card">
       <div class="top"><h3>PO ${esc(g.po)}</h3><span class="age ${days > 30 ? 'bad' : days > 15 ? 'warn' : ''}">${days} days</span></div>
       <div class="sub">${esc(g.ven || 'Vendor not given')} · ${fmtDate(g.d)}${g.amt ? ' · ' + inr(g.amt) : ''}${g.pol ? ` · <a href="${esc(g.pol)}" target="_blank" rel="noopener">View PO</a>` : ''}</div>
-      ${g.lines.map((l) => {
-        const k = l.row + '|' + l.o, ordered = l.aq !== '' && l.aq != null ? l.aq : l.q;
-        const v = k in sv.rq ? sv.rq[k] : ordered;
-        return `<div class="rline">
-          <div class="lmain"><span class="item">${esc(l.it)}</span><span class="sub">Ordered ${esc(ordered)} ${esc(l.uom)} · ${esc(l.o)}</span></div>
-          <label class="qty">Recd <input type="number" inputmode="decimal" min="0" step="any" data-rq="${esc(k)}" value="${esc(v)}" aria-label="Received quantity of ${esc(l.it)}"></label>
-        </div>`;
-      }).join('')}
+      ${grnHeadHtml}
+      ${g.lines.map((l) => grnLine(l, g.po, 'data-rq', sv.rq)).join('')}
       <div class="formfoot storeact" style="margin:8px 0 0"><span></span><button class="btn primary" data-recv="${esc(g.po)}">Save received</button></div>
     </article>`;
   }).join('');
@@ -2065,30 +2072,8 @@ function submitRequest() {
 function saveReceived(po) {
   if (!noPreview()) return;
   const g = toReceive().find((x) => x.po === po);
-  if (!g) return;
-  const items = [];
-  for (const l of g.lines) {
-    const k = l.row + '|' + l.o;
-    const input = document.querySelector(`[data-rq="${CSS.escape(k)}"]`);
-    const v = input ? input.value.trim() : '';
-    if (v === '') continue;
-    const n = Number(v);
-    if (!(n > 0)) return toast(`Enter a quantity above 0 for ${l.it}, or clear the box.`, true);
-    items.push({ row: l.row, orderNo: l.o, qty: n, it: l.it, ordered: l.aq !== '' && l.aq != null ? Number(l.aq) : Number(l.q) });
-  }
-  if (!items.length) return toast('Enter the received quantity for at least one item.', true);
-  const over = items.filter((i) => i.qty > i.ordered);
-  if (over.length && !confirm(`More than ordered for: ${over.map((i) => i.it).join(', ')}. Save anyway?`)) return;
-  // at once: those lines move from "Receive" to "Invoice"; put back if the server says no
-  const byRow = {}; items.forEach((i) => (byRow[i.row] = i.qty));
-  const lines = (sv.data?.lines || []).filter((l) => l.row in byRow);
-  lines.forEach((l) => { l.rcv = byRow[l.row]; if (l.inv === '') l.inv = 'pending'; delete sv.rq[l.row + '|' + l.o]; });
-  renderStore(true);
-  const sid = beginSave();
-  api('storeReceive', { items: items.map(({ row, orderNo, qty }) => ({ row, orderNo, qty })) })
-    .then((r) => { toast(`${r.received} item${r.received === 1 ? '' : 's'} marked received for PO ${po}.` + skippedText(r.skipped), r.skipped.length > 0); return loadStore(false, state.gen); })
-    .catch((e) => { lines.forEach((l) => { l.rcv = ''; l.inv = ''; }); handleError(e); })
-    .finally(() => { endSave(sid); renderStore(true); });
+  if (g) grnSave(g, 'data-rq', sv.rq, () => loadStore(true, state.gen));
+
 }
 
 // AI: when the invoice is chosen, Gemini (on the server) reads the number, date and total and fills the form.
