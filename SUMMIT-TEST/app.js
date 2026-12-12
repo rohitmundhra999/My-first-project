@@ -1088,7 +1088,7 @@ async function loadHoNr(fresh, quiet) {
   saveLocal();
 }
 // ---------- GRN: came now / rejected / balance ----------
-let GRN = {}, BILLS = {};
+let GRN = {}, BILLS = {}, grnAsked = false;
 const loadGrn = () => api('grnGot').then((r) => { GRN = r.got; BILLS = r.bills || {}; }).catch(() => {});
 const grnHeadHtml = '<div class="sub">Challan no <input class="gno" maxlength="40"> Date <input type="date" class="gdt"> Photo <input type="file" accept="image/*" class="gph"></div>';
 function grnLine(l, po, attr, typed) {
@@ -1861,6 +1861,7 @@ function statusMatch(l, f) {
 // ---- rendering ----
 function renderStore(force) {
   if (!hasStore()) return;
+  if (!grnAsked) { grnAsked = true; loadGrn().then(() => renderStore()); }   // the saved copy opens without receipts
   const busyForm = $('storeBody').contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
   if (!force && sv.view !== 'raise' && (busyForm || (sv.view === 'invoice' && sv.inv))) return;   // background refresh: don't wipe what is being typed
   document.querySelectorAll('[data-stype]').forEach((b) => b.classList.toggle('on', b.dataset.stype === sv.view));
