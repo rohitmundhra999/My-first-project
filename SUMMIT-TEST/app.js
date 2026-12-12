@@ -49,7 +49,7 @@ class ApiError extends Error { constructor(code, msg) { super(msg); this.code = 
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 async function api(action, data = {}) {
   const write = WRITE_ACTIONS.includes(action) && action !== 'register';
-  const body = JSON.stringify({ action, idToken: state.idToken, ...(state.viewAs && action !== 'register' ? { viewAs: state.viewAs } : {}),
+  const body = JSON.stringify({ action, idToken: state.idToken, ...(state.viewAs && action !== 'register' && action !== 'readInvoice' ? { viewAs: state.viewAs } : {}),
     ...(write ? { requestId: newId() } : {}), ...data });
   const limit = action === 'statementCheck' || action === 'storeRaise' ? 330000 : write || action === 'rateCompare' ? 120000 : 45000;   // AI reading many statements takes minutes
   let lastErr = null;
@@ -61,7 +61,7 @@ async function api(action, data = {}) {
     const timer = setTimeout(() => ctl.abort(), limit);
     let res, out;
     try {
-      res = await fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body, signal: ctl.signal });   // "simple" request: no CORS preflight
+      res = await fetch(action === 'readInvoice' ? CFG.AI_URL : CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body, signal: ctl.signal });   // "simple" request: no CORS preflight
       out = await res.json();
     } catch (e) {
       lastErr = e && e.name === 'AbortError' ? new ApiError('NETWORK', 'No reply from the server. Nothing may have been saved: please check and try again.')
