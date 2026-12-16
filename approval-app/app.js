@@ -3193,18 +3193,25 @@ function workLine(work) {   // unit and date picked out of the words
   else if (add >= 0) day.setDate(day.getDate() + add);
   return { work, unit, due: m || add >= 0 ? day.toLocaleDateString('en-CA') : '' };
 }
-if (Speech) $('wMic').onclick = () => {
+if (Speech) $('wMic').onclick = () => {   // tap to start, tap again to stop: pauses do not end it
   if (WK.rec) return WK.rec.stop();
-  const rec = WK.rec = new Speech(), idle = '🎤 Tap and speak';
-  let said = '', failed = '';
-  rec.lang = 'en-IN'; rec.interimResults = true;
-  rec.onresult = (e) => { said = [...e.results].map((r) => r[0].transcript).join(''); $('wMsg').textContent = said; };
-  rec.onerror = (e) => { failed = e.error === 'not-allowed' ? 'Please allow the microphone.' : e.error === 'no-speech' ? 'I could not hear you. Please try again.' : 'Voice did not work. Use the mic on your keyboard in the box below.'; };
-  rec.onend = () => {
-    WK.rec = null; $('wMic').classList.remove('on'); $('wMic').textContent = idle;
-    if (said.trim()) { WK.draft.push(workLine(said.trim())); renderDraft(); $('wMsg').textContent = 'Check below, then tap Save.'; }
-    else $('wMsg').textContent = failed;
+  const rec = new Speech(), idle = '🎤 Tap and speak';
+  let done = '', now = '', failed = '', stop = false;
+  const finish = () => {
+    clearTimeout(limit); WK.rec = null; $('wMic').classList.remove('on'); $('wMic').textContent = idle;
+    if (done) { WK.draft.push(workLine(done)); renderDraft(); $('wMsg').textContent = 'Check below, then tap Save.'; }
+    else $('wMsg').textContent = failed || 'I could not hear you. Please try again.';
   };
-  rec.start();
-  $('wMic').classList.add('on'); $('wMic').textContent = '⏹ Listening… speak now'; $('wMsg').textContent = '';
+  const halt = () => { stop = true; rec.stop(); }, limit = setTimeout(halt, 180000);
+  rec.lang = 'en-IN'; rec.interimResults = true;
+  rec.continuous = !/Android/i.test(navigator.userAgent);   // Android repeats words in continuous mode; it is restarted instead
+  rec.onresult = (e) => { now = [...e.results].map((r) => r[0].transcript).join(''); $('wMsg').textContent = `${done} ${now}`.trim(); };
+  rec.onerror = (e) => { if (e.error === 'no-speech') return; stop = true; failed = e.error === 'not-allowed' ? 'Please allow the microphone.' : 'Voice did not work. Use the mic on your keyboard in the box below.'; };
+  rec.onend = () => {
+    done = `${done} ${now}`.trim(); now = '';
+    if (!stop) try { return rec.start(); } catch (e) { /* cannot restart: keep what was heard */ }
+    finish();
+  };
+  rec.start(); WK.rec = { stop: halt };
+  $('wMic').classList.add('on'); $('wMic').textContent = '⏹ Listening… tap to stop'; $('wMsg').textContent = '';
 };
