@@ -524,3 +524,4 @@ body.docked .scrollbtns { bottom: calc(96px + env(safe-area-inset-bottom)); }
 @media (max-width: 420px) { .bar h1 { font-size: 13.5px; letter-spacing: 0; } .bar .hlogo img { max-width: 58px; height: auto; } .bar .btn { padding-left: 8px; padding-right: 8px; } .bar { gap: 6px; } }
 a.btn { text-decoration: none; }
 #viewVendorHub .filters, #app > #viewReports .filters { margin-bottom: 14px; }
+#viewStore > .seg { margin-top: 12px; }
