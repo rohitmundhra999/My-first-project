@@ -3157,9 +3157,7 @@ $('wMic').onclick = async () => {
     $('wMic').classList.remove('on'); $('wMic').textContent = '🎤 Tap and speak'; $('wMic').disabled = true;
     $('wMsg').textContent = 'Writing what you said…';
     try {
-      const type = rec.mimeType.split(';')[0];
-      const data = await new Promise((ok) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.readAsDataURL(new Blob(parts, { type })); });
-      const r = await api('taskRead', { audio: { type, data, name: 'voice' } });
+      const r = await api('taskRead', { audio: { type: 'audio/wav', data: await toWav(new Blob(parts)), name: 'voice' } });
       WK.draft.push(...r.found); renderDraft();
       $('wMsg').textContent = r.found.length ? `You said: "${r.heard}". Check below, then tap Save.` : 'I could not hear any work. Please try again.';
     } catch (e) { $('wMsg').textContent = e.message; }
@@ -3168,3 +3166,18 @@ $('wMic').onclick = async () => {
   rec.start();
   $('wMic').classList.add('on'); $('wMic').textContent = '⏹ Listening… tap to stop'; $('wMsg').textContent = '';
 };
+
+/** The recording as 16 kHz mono WAV (the AI reads this reliably); a silent recording is never sent. */
+async function toWav(blob) {
+  const ac = new AudioContext(), buf = await ac.decodeAudioData(await blob.arrayBuffer()); ac.close();
+  const off = new OfflineAudioContext(1, Math.ceil(buf.duration * 16000), 16000), src = off.createBufferSource();
+  src.buffer = buf; src.connect(off.destination); src.start();
+  const pcm = (await off.startRendering()).getChannelData(0);
+  if (!pcm.some((v) => Math.abs(v) > 0.03)) throw new Error('I could not hear you. Please speak close to the phone.');
+  const d = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+  const str = (at, t) => [...t].forEach((c, i) => d.setUint8(at + i, c.charCodeAt(0)));
+  str(0, 'RIFF'); d.setUint32(4, 36 + pcm.length * 2, true); str(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true);
+  d.setUint32(24, 16000, true); d.setUint32(28, 32000, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); str(36, 'data'); d.setUint32(40, pcm.length * 2, true);
+  pcm.forEach((v, i) => d.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v)) * 32767, true));
+  return new Promise((ok) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.readAsDataURL(new Blob([d])); });
+}
