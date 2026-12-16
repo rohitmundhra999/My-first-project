@@ -457,7 +457,6 @@ body { font-size: 14px; -webkit-font-smoothing: antialiased; font-variant-numeri
   .dtable td.act:not([data-l])::before { display: none; }
   .dtable td.act:empty { display: none; }
 }
-@media (max-width: 999px) { #viewVendorHub .filters { position: static; } }
 @media (max-width: 999px) { .dtable td.num { text-align: left; } }
 
 /* Report checker bar (HO + admin) */
@@ -542,3 +541,10 @@ a.btn { text-decoration: none; }
 #wTop { margin-bottom: 12px; }
 #wTop > .seg { flex: 1 0 100%; margin: 0; }
 #wTop select { flex: 0 1 320px; }
+
+/* ===== Locked top: Store unit + its buttons; Status of goods filters not hidden under the second bar ===== */
+#viewStore > .storehead { position: sticky; top: calc(var(--top, 56px) + var(--tabsH, 48px)); z-index: 8; background: var(--page); margin: 0; padding: 10px 0 4px; }
+#viewStore > .seg { top: calc(var(--top, 56px) + var(--tabsH, 48px) + var(--storeH, 54px)); margin-top: 0; box-shadow: 0 8px 0 var(--page); }
+#storeBody .chips { top: calc(var(--top, 56px) + var(--tabsH, 48px) + var(--storeH, 54px) + var(--segH, 46px)); }
+#storeRepSlot #viewReports > .seg { position: sticky; top: calc(var(--top, 56px) + var(--tabsH, 48px) + var(--storeH, 54px) + var(--segH, 46px)); z-index: 7; background: var(--page); }
+#viewGoods > .assignbar + .assignbar { position: static; box-shadow: none; }
