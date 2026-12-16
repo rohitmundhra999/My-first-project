@@ -3522,7 +3522,7 @@ function taskRead_(user, req, realUser) {
     '. due = date as yyyy-mm-dd only if a day or date is spoken (today is ' + taskNow_('yyyy-MM-dd, EEEE') + '), else empty. ' +
     'If there is no clear speech, return an empty list. Never invent anything.' }],
     { type: 'OBJECT', properties: { heard: { type: 'STRING' }, tasks: { type: 'ARRAY', items: { type: 'OBJECT', properties: { work: { type: 'STRING' }, unit: { type: 'STRING' }, due: { type: 'STRING' } }, required: ['work', 'unit', 'due'] } } }, required: ['heard', 'tasks'], propertyOrdering: ['heard', 'tasks'] },
-    AI_CFG.MODELS);
+    ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite'].concat(AI_CFG.MODELS));   // fast models first: the person is waiting
   const heard = String(out.heard || '').trim();
   return { heard: heard, found: heard ? out.tasks || [] : [] };
 }
