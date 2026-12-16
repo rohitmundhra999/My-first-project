@@ -525,3 +525,17 @@ body.docked .scrollbtns { bottom: calc(96px + env(safe-area-inset-bottom)); }
 a.btn { text-decoration: none; }
 #viewVendorHub .filters, #app > #viewReports .filters { margin-bottom: 14px; }
 #viewStore > .seg { margin-top: 12px; }
+
+/* My work */
+.workadd, .witem { margin: 10px 0; padding: 12px; }
+.workadd { display: flex; flex-direction: column; gap: 10px; }
+.wmic { min-height: 64px; font-size: 18px; background: var(--brand); color: #fff; }
+.wmic.on { background: #c62828; }
+#wForm { display: flex; gap: 8px; }
+#wForm input, .wrow input, .wrow select { font: inherit; padding: 8px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface); color: var(--ink); min-width: 0; }
+#wForm input { flex: 1; }
+.wrow { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.wrow [data-k=work] { flex: 1 1 100%; }
+.witem { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.wlate { color: #c62828; font-weight: 700; }
+#wDraft .btn#wSave { width: 100%; }

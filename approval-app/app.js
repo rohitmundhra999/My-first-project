@@ -19,7 +19,7 @@ const state = {
 const STATUSES = ['Approved', 'Rejected', 'On Hold', 'Withdrawn'];
 const stLabel = (x) => (x === 'Approved' ? 'Approved but PO not raised' : x);
 const REMARK_MAX_WORDS = 10;
-const WRITE_ACTIONS = ['assign', 'decide', 'hoDecide', 'register', 'storeRaise', 'storeReceive', 'storeInvoice', 'makePO', 'unitPhoneSave', 'editItem', 'goodsSave', 'poCancel', 'poUncancel'];
+const WRITE_ACTIONS = ['assign', 'decide', 'hoDecide', 'register', 'storeRaise', 'storeReceive', 'storeInvoice', 'makePO', 'unitPhoneSave', 'editItem', 'goodsSave', 'poCancel', 'poUncancel', 'taskSave'];
 /** Preview that may not change anything (LIVE). In TRIAL the admin can act as the person ("actAs"). */
 const readOnly = () => !!(state.me && state.me.preview && !state.me.actAs);
 
@@ -51,7 +51,7 @@ async function api(action, data = {}) {
   const write = WRITE_ACTIONS.includes(action) && action !== 'register';
   const body = JSON.stringify({ action, idToken: state.idToken, ...(state.viewAs && action !== 'register' ? { viewAs: state.viewAs } : {}),
     ...(write ? { requestId: newId() } : {}), ...data });
-  const limit = action === 'statementCheck' || action === 'storeRaise' ? 330000 : write || action === 'rateCompare' ? 120000 : 45000;   // AI reading many statements takes minutes
+  const limit = action === 'statementCheck' || action === 'storeRaise' ? 330000 : write || action === 'rateCompare' || action === 'taskRead' ? 120000 : 45000;   // AI reading many statements takes minutes
   let lastErr = null;
   const tries = action === 'statementCheck' ? 1 : write ? 7 : 2, waits = [1500, 3000, 5000, 8000, 12000, 20000];   // a save keeps trying ~50 s (same requestId: never done twice)
   for (let attempt = 0; attempt < tries; attempt++) {   // never re-send a statement check (it would use the AI limit twice)
@@ -192,6 +192,8 @@ function setupChrome() {
   $('modeTag').hidden = state.me.mode === 'LIVE';
   $('btnSignOut').hidden = false; $('btnRefresh').hidden = false;
   $('tabAssign').hidden = !u.isHO; $('tabApprove').hidden = !u.isApprover;
+  $('tabWork').hidden = !canWork();
+  if (canWork()) loadWork();
   $('tabPO').hidden = !u.isHO;
   $('tabGoods').hidden = !u.isHO;
   $('tabHoInv').hidden = !u.isHO;
@@ -293,11 +295,14 @@ function setTab(tab, withMe) {
   if (tab === 'po' && !u.isHO) tab = 'reports';
   if ((tab === 'goods' || tab === 'hoinv' || tab === 'honr' || tab === 'rates') && !u.isHO) tab = 'reports';
   if (tab === 'vendors' && !canVendors()) tab = 'reports';
+  if (tab === 'work' && !canWork()) tab = 'reports';
   state.tab = tab; state.sel.clear();
   if (tab !== 'store' || state.store.view !== 'reports') unmountStoreReports();
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   $('viewAssign').hidden = tab !== 'assign'; $('viewApprove').hidden = tab !== 'approve'; $('viewReports').hidden = tab !== 'reports';
   $('viewStore').hidden = tab !== 'store';
+  $('viewWork').hidden = tab !== 'work';
+  if (tab === 'work') loadWork();
   $('viewPO').hidden = tab !== 'po';
   $('viewGoods').hidden = tab !== 'goods';
   $('viewHoInv').hidden = tab !== 'hoinv';
@@ -363,7 +368,7 @@ function applySync(r, unit) {
     if (changed && !$('app').hidden) {   // roles or units changed since last time
       setupChrome();
       const t = state.tab;
-      if ((t === 'assign' && !me.user.isHO) || ((t === 'po' || t === 'goods' || t === 'hoinv' || t === 'honr' || t === 'rates') && !me.user.isHO) || (t === 'approve' && !me.user.isApprover) || (t === 'store' && !hasStore())) state.tab = null;
+      if ((t === 'assign' && !me.user.isHO) || ((t === 'po' || t === 'goods' || t === 'hoinv' || t === 'honr' || t === 'rates') && !me.user.isHO) || (t === 'work' && !canWork()) || (t === 'approve' && !me.user.isApprover) || (t === 'store' && !hasStore())) state.tab = null;
     }
   });
   take('ho', (p) => (state.ho = p));
@@ -3090,3 +3095,75 @@ function fsFlush() {
   Object.keys(p).forEach((k) => { try { fsApply(k, p[k]); } catch (e) { console.warn('Firestore apply ' + k + ':', e && e.message); } });
 }
 setInterval(() => { if (state.me && state.idToken && !FS.on && !FS.starting && !FS.tried) { FS.tried = true; fsStart(); } else if (FS.on) fsWatch(); }, 3000);
+
+// ---------- My work: HO + admin to-do list, added by voice or typing ----------
+function canWork() { return !!state.me && (state.me.user.isHO || (!!state.me.admin && !state.viewAs)); }
+const WK = { tasks: null, units: [], draft: [], rec: null };
+async function loadWork() {
+  const gen = state.gen;
+  try { const r = await api('taskList'); if (gen === state.gen) showWork(r); }
+  catch (e) { if (state.tab === 'work') $('wMsg').textContent = e.message; }
+}
+function showWork(r) { WK.tasks = r.tasks; WK.units = r.units; renderWork(); }
+function renderWork() {
+  const today = new Date().toLocaleDateString('en-CA');
+  const open = (WK.tasks || []).filter((t) => !t.done).sort((a, b) => (a.due || '9').localeCompare(b.due || '9') || a.on.localeCompare(b.on));
+  const done = (WK.tasks || []).filter((t) => t.done);
+  $('tabWork').querySelector('.count').textContent = open.length || '';
+  const card = (t) => `<div class="card witem"><div><b>${esc(t.work)}</b><div class="sub">${[t.unit && esc(t.unit),
+    t.due && `<span class="${!t.done && t.due <= today ? 'wlate' : ''}">Due ${fmtDate(t.due)}</span>`,
+    t.done ? `Done by ${esc(t.doneBy)}` : `Added by ${esc(t.by)}, ${fmtDate(t.on.slice(0, 10))}`].filter(Boolean).join(' · ')}</div></div>
+    <button type="button" class="btn sm" data-wid="${esc(t.id)}" data-done="${t.done ? '' : '1'}">${t.done ? 'Undo' : '✓ Done'}</button></div>`;
+  $('wList').innerHTML = (open.length ? open.map(card).join('') : '<p class="empty">No pending work.</p>') +
+    (done.length ? `<details><summary class="sub">Finished work (${done.length})</summary>${done.map(card).join('')}</details>` : '');
+}
+function renderDraft() {
+  $('wDraft').innerHTML = WK.draft.length ? WK.draft.map((d, i) => `<div class="wrow" data-i="${i}">
+    <input data-k="work" value="${esc(d.work)}" aria-label="Work">
+    <select data-k="unit" aria-label="Unit"><option value="">No unit</option>${WK.units.map((u) => `<option${u === d.unit ? ' selected' : ''}>${esc(u)}</option>`).join('')}</select>
+    <input type="date" data-k="due" value="${esc(d.due || '')}" aria-label="Due date">
+    <button type="button" class="btn sm ghost" data-wx="${i}">Remove</button></div>`).join('') + '<button type="button" class="btn" id="wSave">Save</button>' : '';
+}
+$('wDraft').oninput = (e) => { const row = e.target.closest('.wrow'); if (row) WK.draft[row.dataset.i][e.target.dataset.k] = e.target.value; };
+$('wDraft').onclick = async (e) => {
+  const x = e.target.closest('[data-wx]');
+  if (x) { WK.draft.splice(+x.dataset.wx, 1); return renderDraft(); }
+  if (e.target.id !== 'wSave') return;
+  e.target.disabled = true;
+  try { showWork(await api('taskSave', { add: WK.draft })); WK.draft = []; renderDraft(); toast('Saved'); }
+  catch (err) { e.target.disabled = false; toast(err.message, true); }
+};
+$('wList').onclick = async (e) => {
+  const b = e.target.closest('[data-wid]'); if (!b) return;
+  b.disabled = true;
+  try { showWork(await api('taskSave', { id: b.dataset.wid, done: !!b.dataset.done })); }
+  catch (err) { b.disabled = false; toast(err.message, true); }
+};
+$('wForm').onsubmit = (e) => {
+  e.preventDefault();
+  const work = $('wText').value.trim(); if (!work) return;
+  WK.draft.push({ work, unit: '', due: '' }); $('wText').value = ''; renderDraft();
+};
+$('wMic').onclick = async () => {
+  if (WK.rec) return WK.rec.stop();
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch (e) { $('wMsg').textContent = 'Please allow the microphone, or type the work below.'; return; }
+  const rec = WK.rec = new MediaRecorder(stream), parts = [], timer = setTimeout(() => rec.stop(), 90000);
+  rec.ondataavailable = (e) => parts.push(e.data);
+  rec.onstop = async () => {
+    clearTimeout(timer); WK.rec = null; stream.getTracks().forEach((t) => t.stop());
+    $('wMic').classList.remove('on'); $('wMic').textContent = '🎤 Tap and speak'; $('wMic').disabled = true;
+    $('wMsg').textContent = 'Writing what you said…';
+    try {
+      const type = rec.mimeType.split(';')[0];
+      const data = await new Promise((ok) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.readAsDataURL(new Blob(parts, { type })); });
+      const r = await api('taskRead', { audio: { type, data, name: 'voice' } });
+      WK.draft.push(...r.found); renderDraft();
+      $('wMsg').textContent = r.found.length ? 'Check the line below, then tap Save.' : 'I could not hear any work. Please try again.';
+    } catch (e) { $('wMsg').textContent = e.message; }
+    $('wMic').disabled = false;
+  };
+  rec.start();
+  $('wMic').classList.add('on'); $('wMic').textContent = '⏹ Listening… tap to stop'; $('wMsg').textContent = '';
+};
