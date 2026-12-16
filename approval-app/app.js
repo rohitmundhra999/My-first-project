@@ -2440,6 +2440,7 @@ $('poBody').addEventListener('click', (e) => {
 });
 
 // ---------- wiring ----------
+$('tabWork').onclick = () => setTab('work');
 $('tabAssign').onclick = () => setTab('assign');
 $('tabApprove').onclick = () => setTab('approve');
 $('tabReports').onclick = () => setTab('reports');
