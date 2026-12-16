@@ -67,7 +67,7 @@ function doPost(e) {
     const handlers = { me: me_, hoList: hoList_, assign: assign_, myList: myList_, decide: decide_, hoDecide: hoDecide_, register: register_,
       reports: (u, r) => scopeReports_(u, reports_(u, r)), decisions: (u, r) => scopeReports_(u, decisions_(u, r)), testPush: testPush_,
       storeMeta: storeMeta_, storeList: storeList_, storeRaise: storeRaise_, storeReceive: storeReceive_, storeInvoice: storeInvoice_,
-      invoiceRead: invoiceRead_, sync: sync_, makePO: makePO_, editItem: editItem_, goodsList: goodsList_, goodsSave: goodsSave_, fileData: fileData_, poCancel: poCancel_, poUncancel: poUncancel_, readInvoice: readInvoice_, reqRead: reqRead_, hoReceiveList: hoReceiveList_, rateList: rateList_, rateCompare: rateCompare_, vendorList: vendorList_, vendorSave: vendorSave_, unitPhoneSave: unitPhoneSave_, invoiceReport: invoiceReport_, statementCheck: statementCheck_, fsToken: fsTokenAction_ };
+      invoiceRead: invoiceRead_, sync: sync_, makePO: makePO_, editItem: editItem_, goodsList: goodsList_, goodsSave: goodsSave_, fileData: fileData_, poCancel: poCancel_, poUncancel: poUncancel_, readInvoice: readInvoice_, reqRead: reqRead_, hoReceiveList: hoReceiveList_, rateList: rateList_, rateCompare: rateCompare_, vendorList: vendorList_, vendorSave: vendorSave_, unitPhoneSave: unitPhoneSave_, invoiceReport: invoiceReport_, statementCheck: statementCheck_, taskList: taskList_, taskSave: taskSave_, taskRead: taskRead_, fsToken: fsTokenAction_ };
     const fn = handlers[req.action];
     if (!fn) throw appError_('BAD_REQUEST', 'Unknown action.');
     const user = previewUser_(realUser, req);
@@ -188,7 +188,7 @@ function pack_(list) {
 // another user sees it. Preview is READ-ONLY: nothing can be assigned, decided or registered while
 // previewing, so the sheet and the APP LOG always show the real person who acted.
 
-const WRITE_ACTIONS = ['assign', 'decide', 'hoDecide', 'register', 'storeRaise', 'storeReceive', 'storeInvoice', 'makePO', 'unitPhoneSave', 'editItem', 'goodsSave', 'vendorSave', 'poCancel', 'poUncancel'];
+const WRITE_ACTIONS = ['assign', 'decide', 'hoDecide', 'register', 'storeRaise', 'storeReceive', 'storeInvoice', 'makePO', 'unitPhoneSave', 'editItem', 'goodsSave', 'vendorSave', 'poCancel', 'poUncancel', 'taskSave'];
 
 function isAdmin_(u) {
   if (u.isAdmin) return true;
@@ -3452,3 +3452,75 @@ async function testCancelStamp() {
   console.log('Test copy (delete after checking): ' + t.getUrl());
 }
 
+
+// ======================= My work: one common to-do list for HO Purchase and the admin =======================
+const TASK = { TAB: 'MY WORK', HEADER: ['ID', 'Added on', 'Added by', 'Work', 'Unit', 'Due date', 'Done', 'Done on', 'Done by'] };
+
+function taskGuard_(user, realUser) {
+  if (!user.isHO && !(!user.previewBy && isAdmin_(realUser))) throw appError_('FORBIDDEN', 'Only HO Purchase and the admin can use My work.');
+}
+const taskNow_ = f => Utilities.formatDate(new Date(), 'Asia/Kolkata', f || 'yyyy-MM-dd HH:mm');
+
+function taskSheet_() {
+  const ss = book_();
+  let sh = ss.getSheetByName(TASK.TAB);
+  if (sh) return sh;
+  sh = ss.insertSheet(TASK.TAB, ss.getSheets().length);
+  sh.getRange('A:I').setNumberFormat('@');   // plain text: nothing spoken can ever become a formula
+  sh.getRange(1, 1, 1, TASK.HEADER.length).setValues([TASK.HEADER]).setFontWeight('bold');
+  sh.setFrozenRows(1);
+  try {   // locked like the other app tabs
+    const p = sh.protect().setDescription('Only the owner can edit (app writes here)');
+    p.getEditors().forEach(e => { if (e.getEmail() !== Session.getEffectiveUser().getEmail()) p.removeEditor(e); });
+    if (p.canDomainEdit()) p.setDomainEdit(false);
+  } catch (e) { console.warn('MY WORK not locked: ' + e); }
+  return sh;
+}
+
+function taskRows_(sh) {
+  return sh && sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, TASK.HEADER.length).getDisplayValues() : [];
+}
+
+/** All pending work + the last 30 finished ones. */
+function taskList_(user, req, realUser) {
+  taskGuard_(user, realUser);
+  const all = taskRows_(book_().getSheetByName(TASK.TAB)).map(r => ({ id: r[0], on: r[1], by: r[2], work: r[3], unit: r[4], due: r[5], done: r[6] === 'YES', doneOn: r[7], doneBy: r[8] }));
+  const done = all.filter(t => t.done).sort((a, b) => b.doneOn.localeCompare(a.doneOn)).slice(0, 30);
+  return { tasks: all.filter(t => !t.done).concat(done), units: allUnits_() };
+}
+
+/** { add: [{ work, unit, due }] } adds work; { id, done } ticks it off or brings it back. */
+function taskSave_(user, req, realUser) {
+  taskGuard_(user, realUser);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = taskSheet_();
+    if (Array.isArray(req.add)) {
+      const rows = req.add.slice(0, 20).map(t => [Utilities.getUuid().slice(0, 8), taskNow_(), user.name, String(t.work || '').trim().slice(0, 500),
+        String(t.unit || '').slice(0, 60), /^\d{4}-\d{2}-\d{2}$/.test(t.due) ? t.due : '', '', '', '']).filter(r => r[3]);
+      if (!rows.length) throw appError_('BAD_REQUEST', 'Nothing to add.');
+      sh.getRange(sh.getLastRow() + 1, 1, rows.length, TASK.HEADER.length).setNumberFormat('@').setValues(rows);
+    } else {
+      const i = taskRows_(sh).findIndex(r => r[0] === String(req.id));
+      if (i < 0) throw appError_('BAD_REQUEST', 'That work was not found.');
+      sh.getRange(i + 2, 7, 1, 3).setValues([req.done ? ['YES', taskNow_(), user.name] : ['', '', '']]);
+    }
+    SpreadsheetApp.flush();
+  } finally { lock.releaseLock(); }
+  return taskList_(user, req, realUser);
+}
+
+/** Voice: the recording goes to Gemini, which writes it as work lines with unit and date. Nothing is saved here. */
+function taskRead_(user, req, realUser) {
+  taskGuard_(user, realUser);
+  checkFile_(req.audio, ['audio/webm', 'audio/mp4', 'audio/ogg', 'audio/wav'], 6 * 1024 * 1024, 'Recording');
+  const out = geminiJson_([{ inline_data: { mime_type: req.audio.type, data: req.audio.data } }, { text:
+    'This is a voice note from a hotel purchase office in India (Hindi, English or mixed). Write each job to be done as one short clear line in simple English ' +
+    '(names of people, vendors and items kept as spoken). unit = the hotel unit meant, copied exactly from this list, else empty: ' + allUnits_().join(', ') +
+    '. due = date as yyyy-mm-dd only if a day or date is spoken (today is ' + taskNow_('yyyy-MM-dd, EEEE') + '), else empty. ' +
+    'If there is no clear speech, return an empty list. Never invent anything.' }],
+    { type: 'OBJECT', properties: { tasks: { type: 'ARRAY', items: { type: 'OBJECT', properties: { work: { type: 'STRING' }, unit: { type: 'STRING' }, due: { type: 'STRING' } }, required: ['work', 'unit', 'due'] } } }, required: ['tasks'] },
+    AI_CFG.MODELS);
+  return { found: out.tasks || [] };
+}
