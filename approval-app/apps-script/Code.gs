@@ -3516,11 +3516,13 @@ function taskRead_(user, req, realUser) {
   taskGuard_(user, realUser);
   checkFile_(req.audio, ['audio/webm', 'audio/mp4', 'audio/ogg', 'audio/wav'], 6 * 1024 * 1024, 'Recording');
   const out = geminiJson_([{ inline_data: { mime_type: req.audio.type, data: req.audio.data } }, { text:
-    'This is a voice note from a hotel purchase office in India (Hindi, English or mixed). Write each job to be done as one short clear line in simple English ' +
+    'First put in "heard" the exact words spoken in this recording. If nobody is speaking (silence, noise, beep, music), heard must be "" and tasks must be []. ' +
+    'Use ONLY what is in heard: it is a voice note from an office in India (Hindi, English or mixed). Write each job to be done as one short clear line in simple English ' +
     '(names of people, vendors and items kept as spoken). unit = the hotel unit meant, copied exactly from this list, else empty: ' + allUnits_().join(', ') +
     '. due = date as yyyy-mm-dd only if a day or date is spoken (today is ' + taskNow_('yyyy-MM-dd, EEEE') + '), else empty. ' +
     'If there is no clear speech, return an empty list. Never invent anything.' }],
-    { type: 'OBJECT', properties: { tasks: { type: 'ARRAY', items: { type: 'OBJECT', properties: { work: { type: 'STRING' }, unit: { type: 'STRING' }, due: { type: 'STRING' } }, required: ['work', 'unit', 'due'] } } }, required: ['tasks'] },
+    { type: 'OBJECT', properties: { heard: { type: 'STRING' }, tasks: { type: 'ARRAY', items: { type: 'OBJECT', properties: { work: { type: 'STRING' }, unit: { type: 'STRING' }, due: { type: 'STRING' } }, required: ['work', 'unit', 'due'] } } }, required: ['heard', 'tasks'], propertyOrdering: ['heard', 'tasks'] },
     AI_CFG.MODELS);
-  return { found: out.tasks || [] };
+  const heard = String(out.heard || '').trim();
+  return { heard: heard, found: heard ? out.tasks || [] : [] };
 }

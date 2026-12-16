@@ -3161,7 +3161,7 @@ $('wMic').onclick = async () => {
       const data = await new Promise((ok) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.readAsDataURL(new Blob(parts, { type })); });
       const r = await api('taskRead', { audio: { type, data, name: 'voice' } });
       WK.draft.push(...r.found); renderDraft();
-      $('wMsg').textContent = r.found.length ? 'Check the line below, then tap Save.' : 'I could not hear any work. Please try again.';
+      $('wMsg').textContent = r.found.length ? `You said: "${r.heard}". Check below, then tap Save.` : 'I could not hear any work. Please try again.';
     } catch (e) { $('wMsg').textContent = e.message; }
     $('wMic').disabled = false;
   };
