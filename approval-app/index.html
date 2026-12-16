@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon-192.png?v=2">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Summit Procurement">
-<link rel="stylesheet" href="styles.css?v=20261216d">
+<link rel="stylesheet" href="styles.css?v=20261216e">
 <script src="config.js?v=20261113b"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
@@ -153,6 +153,10 @@
 
     <!-- HO in-charge -->
     <div id="viewWork" hidden>
+      <div id="wSeg" class="seg" role="group" aria-label="Whose work" hidden>
+        <button type="button" data-wl="mine" class="on">My work</button>
+        <button type="button" data-wl="HO">HO users' work</button>
+      </div>
       <div class="card workadd">
         <button type="button" id="wMic" class="btn wmic">🎤 Tap and speak</button>
         <form id="wForm"><input id="wText" placeholder="or type the work here" autocomplete="off" aria-label="Work"><button class="btn sm">Add</button></form>
@@ -403,6 +407,6 @@
 </div>
 
 <div id="toast" class="toast" role="status" hidden></div>
-<script type="module" src="app.js?v=20261216j"></script>
+<script type="module" src="app.js?v=20261216k"></script>
 </body>
 </html>

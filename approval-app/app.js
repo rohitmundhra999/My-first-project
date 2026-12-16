@@ -3099,18 +3099,22 @@ setInterval(() => { if (state.me && state.idToken && !FS.on && !FS.starting && !
 
 // ---------- My work: HO + admin to-do list, added by voice or typing ----------
 function canWork() { return !!state.me && (state.me.user.isHO || (!!state.me.admin && !state.viewAs)); }
-const WK = { tasks: null, units: [], draft: [], rec: null };
+const WK = { tasks: null, units: [], draft: [], rec: null, boss: false, list: 'mine' };
 async function loadWork() {
   const gen = state.gen;
   try { const r = await api('taskList'); if (gen === state.gen) showWork(r); }
   catch (e) { if (state.tab === 'work') $('wMsg').textContent = e.message; }
 }
-function showWork(r) { WK.tasks = r.tasks; WK.units = r.units; renderWork(); }
+function showWork(r) { WK.tasks = r.tasks; WK.units = r.units; WK.boss = r.boss; renderWork(); renderDraft(); }
+$('wSeg').onclick = (e) => { const b = e.target.closest('[data-wl]'); if (b) { WK.list = b.dataset.wl; renderWork(); renderDraft(); } };
 function renderWork() {
   const today = new Date().toLocaleDateString('en-CA');
-  const open = (WK.tasks || []).filter((t) => !t.done).sort((a, b) => (a.due || '9').localeCompare(b.due || '9') || a.on.localeCompare(b.on));
-  const done = (WK.tasks || []).filter((t) => t.done);
-  $('tabWork').querySelector('.count').textContent = open.length || '';
+  const list = WK.boss ? WK.list : 'HO', shown = (WK.tasks || []).filter((t) => t.list === list);
+  $('wSeg').hidden = !WK.boss;
+  $('wSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.wl === WK.list));
+  const open = shown.filter((t) => !t.done).sort((a, b) => (a.due || '9').localeCompare(b.due || '9') || a.on.localeCompare(b.on));
+  const done = shown.filter((t) => t.done);
+  $('tabWork').querySelector('.count').textContent = (WK.tasks || []).filter((t) => !t.done && t.list === (WK.boss ? 'mine' : 'HO')).length || '';
   const card = (t) => `<div class="card witem"><div><b>${esc(t.work)}</b><div class="sub">${[`Noted ${fmtDate(t.on.slice(0, 10))}`, t.unit && esc(t.unit),
     t.due && `<span class="${!t.done && t.due <= today ? 'wlate' : ''}">Due ${fmtDate(t.due)}</span>`,
     t.done ? `Done by ${esc(t.doneBy)}` : `Added by ${esc(t.by)}`].filter(Boolean).join(' · ')}</div></div>
@@ -3123,7 +3127,7 @@ function renderDraft() {
     <input data-k="work" value="${esc(d.work)}" aria-label="Work">
     <select data-k="unit" aria-label="Unit"><option value="">No unit</option>${WK.units.map((u) => `<option${u === d.unit ? ' selected' : ''}>${esc(u)}</option>`).join('')}</select>
     <input type="date" data-k="due" value="${esc(d.due || new Date().toLocaleDateString('en-CA'))}" aria-label="Date">
-    <button type="button" class="btn sm ghost" data-wx="${i}">Remove</button></div>`).join('') + '<button type="button" class="btn" id="wSave">Save</button>' : '';
+    <button type="button" class="btn sm ghost" data-wx="${i}">Remove</button></div>`).join('') + `<button type="button" class="btn" id="wSave">${!WK.boss ? 'Save' : WK.list === 'HO' ? 'Give to HO users' : 'Save to My work'}</button>` : '';
 }
 $('wDraft').oninput = (e) => { const row = e.target.closest('.wrow'); if (row) WK.draft[row.dataset.i][e.target.dataset.k] = e.target.value; };
 $('wDraft').onclick = async (e) => {
@@ -3131,7 +3135,7 @@ $('wDraft').onclick = async (e) => {
   if (x) { WK.draft.splice(+x.dataset.wx, 1); return renderDraft(); }
   if (e.target.id !== 'wSave') return;
   e.target.disabled = true;
-  try { showWork(await api('taskSave', { add: WK.draft })); WK.draft = []; renderDraft(); toast('Saved'); }
+  try { showWork(await api('taskSave', { add: WK.draft, list: WK.list })); WK.draft = []; renderDraft(); toast('Saved'); }
   catch (err) { e.target.disabled = false; toast(err.message, true); }
 };
 $('wList').onclick = async (e) => {
