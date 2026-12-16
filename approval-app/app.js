@@ -3181,3 +3181,30 @@ async function toWav(blob) {
   pcm.forEach((v, i) => d.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v)) * 32767, true));
   return new Promise((ok) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.readAsDataURL(new Blob([d])); });
 }
+
+// ---------- My work: instant voice typing by the phone / browser itself (the recorder above stays for those without it) ----------
+const Speech = self.SpeechRecognition || self.webkitSpeechRecognition;
+function workLine(work) {   // unit and date picked out of the words
+  const flat = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, ''), t = work.toLowerCase(), day = new Date();
+  const unit = WK.units.find((u) => flat(work).includes(flat(u))) || '';
+  const m = t.match(/\b(\d{1,2})(?:st|nd|rd|th)? (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/);
+  const add = /day after|parso/.test(t) ? 2 : /tomorrow|\bkal\b/.test(t) ? 1 : /\btoday\b|\baaj\b/.test(t) ? 0 : -1;
+  if (m) { day.setMonth(MONTHS.findIndex((x) => x.toLowerCase() === m[2]), +m[1]); if (day < new Date(Date.now() - 864e5)) day.setFullYear(day.getFullYear() + 1); }
+  else if (add >= 0) day.setDate(day.getDate() + add);
+  return { work, unit, due: m || add >= 0 ? day.toLocaleDateString('en-CA') : '' };
+}
+if (Speech) $('wMic').onclick = () => {
+  if (WK.rec) return WK.rec.stop();
+  const rec = WK.rec = new Speech(), idle = '🎤 Tap and speak';
+  let said = '', failed = '';
+  rec.lang = 'en-IN'; rec.interimResults = true;
+  rec.onresult = (e) => { said = [...e.results].map((r) => r[0].transcript).join(''); $('wMsg').textContent = said; };
+  rec.onerror = (e) => { failed = e.error === 'not-allowed' ? 'Please allow the microphone.' : e.error === 'no-speech' ? 'I could not hear you. Please try again.' : 'Voice did not work. Use the mic on your keyboard in the box below.'; };
+  rec.onend = () => {
+    WK.rec = null; $('wMic').classList.remove('on'); $('wMic').textContent = idle;
+    if (said.trim()) { WK.draft.push(workLine(said.trim())); renderDraft(); $('wMsg').textContent = 'Check below, then tap Save.'; }
+    else $('wMsg').textContent = failed;
+  };
+  rec.start();
+  $('wMic').classList.add('on'); $('wMic').textContent = '⏹ Listening… speak now'; $('wMsg').textContent = '';
+};
