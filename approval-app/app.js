@@ -3111,9 +3111,9 @@ function renderWork() {
   const open = (WK.tasks || []).filter((t) => !t.done).sort((a, b) => (a.due || '9').localeCompare(b.due || '9') || a.on.localeCompare(b.on));
   const done = (WK.tasks || []).filter((t) => t.done);
   $('tabWork').querySelector('.count').textContent = open.length || '';
-  const card = (t) => `<div class="card witem"><div><b>${esc(t.work)}</b><div class="sub">${[t.unit && esc(t.unit),
+  const card = (t) => `<div class="card witem"><div><b>${esc(t.work)}</b><div class="sub">${[`Noted ${fmtDate(t.on.slice(0, 10))}`, t.unit && esc(t.unit),
     t.due && `<span class="${!t.done && t.due <= today ? 'wlate' : ''}">Due ${fmtDate(t.due)}</span>`,
-    t.done ? `Done by ${esc(t.doneBy)}` : `Added by ${esc(t.by)}, ${fmtDate(t.on.slice(0, 10))}`].filter(Boolean).join(' · ')}</div></div>
+    t.done ? `Done by ${esc(t.doneBy)}` : `Added by ${esc(t.by)}`].filter(Boolean).join(' · ')}</div></div>
     <button type="button" class="btn sm" data-wid="${esc(t.id)}" data-done="${t.done ? '' : '1'}">${t.done ? 'Undo' : '✓ Done'}</button></div>`;
   $('wList').innerHTML = (open.length ? open.map(card).join('') : '<p class="empty">No pending work.</p>') +
     (done.length ? `<details><summary class="sub">Finished work (${done.length})</summary>${done.map(card).join('')}</details>` : '');
@@ -3122,7 +3122,7 @@ function renderDraft() {
   $('wDraft').innerHTML = WK.draft.length ? WK.draft.map((d, i) => `<div class="wrow" data-i="${i}">
     <input data-k="work" value="${esc(d.work)}" aria-label="Work">
     <select data-k="unit" aria-label="Unit"><option value="">No unit</option>${WK.units.map((u) => `<option${u === d.unit ? ' selected' : ''}>${esc(u)}</option>`).join('')}</select>
-    <input type="date" data-k="due" value="${esc(d.due || '')}" aria-label="Due date">
+    <input type="date" data-k="due" value="${esc(d.due || new Date().toLocaleDateString('en-CA'))}" aria-label="Date">
     <button type="button" class="btn sm ghost" data-wx="${i}">Remove</button></div>`).join('') + '<button type="button" class="btn" id="wSave">Save</button>' : '';
 }
 $('wDraft').oninput = (e) => { const row = e.target.closest('.wrow'); if (row) WK.draft[row.dataset.i][e.target.dataset.k] = e.target.value; };
