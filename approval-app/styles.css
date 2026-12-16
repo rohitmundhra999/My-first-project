@@ -539,4 +539,6 @@ a.btn { text-decoration: none; }
 .witem { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .wlate { color: #c62828; font-weight: 700; }
 #wDraft .btn#wSave { width: 100%; }
-#wSeg { margin-bottom: 12px; }
+#wTop { margin-bottom: 12px; }
+#wTop > .seg { flex: 1 0 100%; margin: 0; }
+#wTop select { flex: 0 1 320px; }

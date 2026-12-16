@@ -3099,19 +3099,23 @@ setInterval(() => { if (state.me && state.idToken && !FS.on && !FS.starting && !
 
 // ---------- My work: HO + admin to-do list, added by voice or typing ----------
 function canWork() { return !!state.me && (state.me.user.isHO || (!!state.me.admin && !state.viewAs)); }
-const WK = { tasks: null, units: [], draft: [], rec: null, boss: false, list: 'mine' };
+const WK = { tasks: null, units: [], draft: [], rec: null, boss: false, list: 'mine', unit: '' };
 async function loadWork() {
   const gen = state.gen;
   try { const r = await api('taskList'); if (gen === state.gen) showWork(r); }
   catch (e) { if (state.tab === 'work') $('wMsg').textContent = e.message; }
 }
 function showWork(r) { WK.tasks = r.tasks; WK.units = r.units; WK.boss = r.boss; renderWork(); renderDraft(); }
+$('wUnit').onchange = (e) => { WK.unit = e.target.value; renderWork(); };
 $('wSeg').onclick = (e) => { const b = e.target.closest('[data-wl]'); if (b) { WK.list = b.dataset.wl; renderWork(); renderDraft(); } };
 function renderWork() {
   const today = new Date().toLocaleDateString('en-CA');
-  const list = WK.boss ? WK.list : 'HO', shown = (WK.tasks || []).filter((t) => t.list === list);
+  const list = WK.boss ? WK.list : 'HO'; let shown = (WK.tasks || []).filter((t) => t.list === list);
   $('wSeg').hidden = !WK.boss;
   $('wSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.wl === WK.list));
+  const count = (u) => shown.filter((t) => !t.done && t.unit === u).length;
+  $('wUnit').innerHTML = '<option value="">All units</option>' + WK.units.map((u) => `<option value="${esc(u)}"${u === WK.unit ? ' selected' : ''}>${esc(u)}${count(u) ? ` (${count(u)})` : ''}</option>`).join('');
+  if (WK.unit) shown = shown.filter((t) => t.unit === WK.unit);
   const open = shown.filter((t) => !t.done).sort((a, b) => (a.due || '9').localeCompare(b.due || '9') || a.on.localeCompare(b.on));
   const done = shown.filter((t) => t.done);
   $('tabWork').querySelector('.count').textContent = (WK.tasks || []).filter((t) => !t.done && t.list === (WK.boss ? 'mine' : 'HO')).length || '';
@@ -3119,7 +3123,7 @@ function renderWork() {
     t.due && `<span class="${!t.done && t.due <= today ? 'wlate' : ''}">Due ${fmtDate(t.due)}</span>`,
     t.done ? `Done by ${esc(t.doneBy)}` : `Added by ${esc(t.by)}`].filter(Boolean).join(' · ')}</div></div>
     <button type="button" class="btn sm" data-wid="${esc(t.id)}" data-done="${t.done ? '' : '1'}">${t.done ? 'Undo' : '✓ Done'}</button></div>`;
-  $('wList').innerHTML = (open.length ? open.map(card).join('') : '<p class="empty">No pending work.</p>') +
+  $('wList').innerHTML = (open.length ? open.map(card).join('') : `<p class="empty">No pending work${WK.unit ? ` for ${esc(WK.unit)}` : ''}.</p>`) +
     (done.length ? `<details><summary class="sub">Finished work (${done.length})</summary>${done.map(card).join('')}</details>` : '');
 }
 function renderDraft() {
@@ -3147,7 +3151,7 @@ $('wList').onclick = async (e) => {
 $('wForm').onsubmit = (e) => {
   e.preventDefault();
   const work = $('wText').value.trim(); if (!work) return;
-  WK.draft.push({ work, unit: '', due: '' }); $('wText').value = ''; renderDraft();
+  WK.draft.push({ work, unit: WK.unit, due: '' }); $('wText').value = ''; renderDraft();
 };
 $('wMic').onclick = async () => {
   if (WK.rec) return WK.rec.stop();
@@ -3203,7 +3207,7 @@ if (Speech) $('wMic').onclick = () => {   // tap to start, tap again to stop: pa
   let done = '', now = '', failed = '', stop = false;
   const finish = () => {
     clearTimeout(limit); WK.rec = null; $('wMic').classList.remove('on'); $('wMic').textContent = idle;
-    if (done) { WK.draft.push(workLine(done)); renderDraft(); $('wMsg').textContent = 'Check below, then tap Save.'; }
+    if (done) { const line = workLine(done); WK.draft.push({ ...line, unit: line.unit || WK.unit }); renderDraft(); $('wMsg').textContent = 'Check below, then tap Save.'; }
     else $('wMsg').textContent = failed || 'I could not hear you. Please try again.';
   };
   const halt = () => { stop = true; rec.stop(); }, limit = setTimeout(halt, 180000);
