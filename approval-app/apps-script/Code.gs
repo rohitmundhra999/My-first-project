@@ -744,7 +744,10 @@ function withLock_(fn) {
 // ======================= notifications =======================
 
 /** Push to every device the person registered; email them if none worked. */
+const NO_NOTIFY = ['rohit@summithotels.in'];   // asked for no notifications: no push and no fallback email
+
 function notify_(email, title, body, noEmail) {
+  if (NO_NOTIFY.indexOf(String(email).toLowerCase()) !== -1) return { push: 0, email: false };
   if (MODE !== 'LIVE') title = '[TRIAL] ' + title;
   const appUrl = prop_('APP_URL', '');
   let push = 0;
