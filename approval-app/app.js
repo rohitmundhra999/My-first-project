@@ -1953,8 +1953,7 @@ function statusHtml() {
     </div>`;
   }).join('');
   return `<input id="sSearch" class="field" type="search" placeholder="Search item, order no or PO" value="${esc(sv.q)}" aria-label="Search" style="width:100%;margin:2px 0 8px;font:inherit;padding:8px;border-radius:9px;border:1px solid var(--border);background:var(--surface);color:var(--ink)">
-    <div class="chips">${chips}</div>
-    ${sv.filter === 'invoiced' ? `<select id="sVen" aria-label="Vendor" style="width:100%;margin:0 0 8px">${['', ...invVens].map((v) => `<option value="${esc(v)}"${v === sv.ven ? ' selected' : ''}>${v ? esc(v) : 'All vendors'}</option>`).join('')}</select>` : ''}
+    <div class="chips">${chips}${sv.filter === 'invoiced' ? `<select id="sVen" aria-label="Vendor">${['', ...invVens].map((v) => `<option value="${esc(v)}"${v === sv.ven ? ' selected' : ''}>${v ? esc(v) : 'All vendors'}</option>`).join('')}</select>` : ''}</div>
     ${rows.length ? list : '<p class="empty">No lines.</p>'}
     ${rows.length > sv.show && sv.filter !== 'po' && sv.filter !== 'invoiced' ? `<button class="btn sm more" id="sMore">Show more (${rows.length - sv.show} left)</button>` : ''}`;
 }

@@ -548,3 +548,17 @@ a.btn { text-decoration: none; }
 #storeBody .chips { top: calc(var(--top, 56px) + var(--tabsH, 48px) + var(--storeH, 54px) + var(--segH, 46px)); }
 #storeRepSlot #viewReports > .seg { position: sticky; top: calc(var(--top, 56px) + var(--tabsH, 48px) + var(--storeH, 54px) + var(--segH, 46px)); z-index: 7; background: var(--page); }
 #viewGoods > .assignbar + .assignbar { position: static; box-shadow: none; }
+
+/* Every drop-down / box gets the same look unless a screen styles it itself */
+:where(select, input:not([type=checkbox]):not([type=radio]):not([type=file])) { font: inherit; font-size: 14px; min-height: 40px; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface); color: var(--ink); max-width: 100%; box-sizing: border-box; }
+/* My requests: vendor drop-down stays locked with the filter buttons */
+#storeBody .chips > select { flex: 1 0 100%; width: 100%; margin-top: 4px; }
+/* Phone: main tabs in an even 3-column grid; store / report sub-tabs wrap so none is cut off */
+@media (max-width: 640px) {
+  .tabs { display: grid; overflow: visible; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .tabs button { display: flex; align-items: center; justify-content: center; gap: 4px; margin: 0; min-height: 38px; padding: 5px 4px; font-size: 12.5px; line-height: 1.2; white-space: normal; min-width: 0; }
+  .tabs button[hidden] { display: none; }
+  #viewStore > .seg, #viewReports > .seg { flex-wrap: wrap; overflow: visible; }
+  #viewStore > .seg button, #viewReports > .seg button { flex: 1 1 auto; }
+  #storeBody .chips .chip { flex: 1 1 auto; }
+}
