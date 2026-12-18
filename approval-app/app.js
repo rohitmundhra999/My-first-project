@@ -618,7 +618,7 @@ function decListHtml(rows) {
     const qty = l.s === 'Approved' && l.aq !== '' && String(l.aq) !== String(l.q) ? `${esc(l.aq)} of ${esc(l.q)} ${esc(l.uom)}` : `${esc(l.q)} ${esc(l.uom)}`;
     return `<article class="po dec">
       <div class="top"><b>${esc(l.it)}</b><span class="st ${stClass(l.s)}">${esc(l.s)}</span></div>
-      <div class="sub">${esc(l.u)} <span class="sub">(${esc(l.c)})</span> · ${qty}</div>
+      <div class="sub">${esc(l.u)} ${l.c ? `<span class="sub">(${esc(l.c)})</span>` : ''} · ${qty}</div>
       <div class="sub">${esc(l.o)} · requested ${fmtDate(l.d)}${l.at ? ' · decided ' + esc(decDate(l)) : ''}</div>
       <div class="sub">Approver: <b>${esc(l.by || '–')}</b></div>
       ${l.rm ? `<div class="remark"><b>Reason:</b> ${esc(l.rm)}</div>` : ''}
