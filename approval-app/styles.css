@@ -562,3 +562,7 @@ a.btn { text-decoration: none; }
   #viewStore > .seg button, #viewReports > .seg button { flex: 1 1 auto; }
   #storeBody .chips .chip { flex: 1 1 auto; }
 }
+
+.tiles.five { grid-template-columns: repeat(5, 1fr); }
+@media (max-width: 480px) { .tiles.five { grid-template-columns: repeat(2, 1fr); } .tiles.five .tile:first-child { grid-column: 1 / -1; } }
+.st.pending { background: var(--surface-2); color: var(--ink-2); }
