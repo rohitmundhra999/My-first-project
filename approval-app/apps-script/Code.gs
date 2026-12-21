@@ -681,6 +681,7 @@ function warmCache() {
   const lines = openLines_(true);
   try { alertNewLines_(lines); } catch (e) { console.error('New-line alert failed: ' + e); }
   reports_(null, { fresh: true });
+  try { goodsBuild_(); } catch (e) { console.error('Status of goods cache failed: ' + e); }   // same fresh list as Material not received
   try { storeLines_(); } catch (e) { console.error('Store cache failed: ' + e); }
   try { poPendingBuild_(); } catch (e) { console.error('PO list failed: ' + e); }
   try { cachePutBig_(INVREP_CACHE, invoiceReportBuild_(), 21600); } catch (e) { console.error('Invoices report cache failed: ' + e); }
