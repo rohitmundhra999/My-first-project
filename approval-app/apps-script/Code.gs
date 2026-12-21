@@ -3528,7 +3528,7 @@ function taskRead_(user, req, realUser) {
   const out = geminiJson_([{ inline_data: { mime_type: req.audio.type, data: req.audio.data } }, { text:
     'First put in "heard" the exact words spoken in this recording. If nobody is speaking (silence, noise, beep, music), heard must be "" and tasks must be []. ' +
     'Use ONLY what is in heard: it is a voice note from an office in India (Hindi, English or mixed). Write each job to be done as one short clear line in simple English ' +
-    '(names of people, vendors and items kept as spoken). unit = the hotel unit meant, copied exactly from this list, else empty: ' + allUnits_().join(', ') +
+    '(names of people, vendors and items kept as spoken). This is the purchase department of Summit Hotels and Resorts: common words are PO (purchase order), invoice, GST, vendor, refund, payment, material, quotation. Correct words the speech clearly misheard using this context (for example "pure" or "pee oh" means PO, "wolf" or "off" before a hotel unit means "of"), drop filler words, and keep the meaning. unit = the hotel unit meant, copied exactly from this list, else empty: ' + allUnits_().join(', ') +
     '. due = date as yyyy-mm-dd only if a day or date is spoken (today is ' + taskNow_('yyyy-MM-dd, EEEE') + '), else empty. ' +
     'If there is no clear speech, return an empty list. Never invent anything.' }],
     { type: 'OBJECT', properties: { heard: { type: 'STRING' }, tasks: { type: 'ARRAY', items: { type: 'OBJECT', properties: { work: { type: 'STRING' }, unit: { type: 'STRING' }, due: { type: 'STRING' } }, required: ['work', 'unit', 'due'] } } }, required: ['heard', 'tasks'], propertyOrdering: ['heard', 'tasks'] },
