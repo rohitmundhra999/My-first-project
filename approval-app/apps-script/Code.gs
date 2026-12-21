@@ -871,7 +871,8 @@ const UNIT_MAP = [
 function reports_(user, req) {
   const cache = CacheService.getScriptCache();
   const hit = req && req.fresh ? null : cacheGetBig_('reports_' + MODE);
-  if (hit) return hit.v && req && req.v === hit.v ? { same: true, asOf: hit.asOf } : { reports: hit };
+  if (hit) { const cx = poCancelIndex_(), keep = a => (a || []).filter(p => !cx[String(p.po).trim().toUpperCase()]); if (hit.notReceived && (keep(hit.notReceived).length !== hit.notReceived.length || keep(hit.invoicePending).length !== hit.invoicePending.length)) { hit.notReceived = keep(hit.notReceived); hit.invoicePending = keep(hit.invoicePending); hit.v = ver_([hit.notReceived, hit.invoicePending]); }   // a cancelled PO never shows from an older saved copy
+    return hit.v && req && req.v === hit.v ? { same: true, asOf: hit.asOf } : { reports: hit }; }
 
   const snap = fmsSnap_();
   const n = snap.n, rows = snap.rows, stamps = snap.stamps;
