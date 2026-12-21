@@ -566,3 +566,6 @@ a.btn { text-decoration: none; }
 .tiles.five { grid-template-columns: repeat(5, 1fr); }
 @media (max-width: 480px) { .tiles.five { grid-template-columns: repeat(2, 1fr); } .tiles.five .tile:first-child { grid-column: 1 / -1; } }
 .st.pending { background: var(--surface-2); color: var(--ink-2); }
+
+/* Invoices report: unit on the left, vendor on the right */
+@media (min-width: 900px) { #viewInvoices .filters { grid-template-columns: 1fr 2fr; } }

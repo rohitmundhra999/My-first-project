@@ -2542,7 +2542,8 @@ function fileBtns(link, label, name) {
 function renderInvoices() {
   if (!state.irep) { $('iBody').innerHTML = '<p class="empty">Loading invoices…</p>'; if (!IF.loading) { IF.loading = true; loadInvoices().finally(() => (IF.loading = false)); } return; }
   const all = state.irep.rows, V = state.irep.vendors || {};
-  const vendors = [...new Set(all.map((r) => r.v).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const vendors = [...new Set(all.filter((r) => !IF.unit || r.u === IF.unit).map((r) => r.v).filter(Boolean))].sort((a, b) => a.localeCompare(b));   // only vendors with an invoice in the chosen unit
+  if (IF.vendor && !vendors.includes(IF.vendor)) { IF.vendor = ''; IF.vtext = ''; IF.stmt = null; }   // picked vendor has no invoice in this unit
   const units = [...new Set(all.map((r) => r.u).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   IF.names = vendors;
   $('iVendor').placeholder = `All vendors (${vendors.length}) – type to search`;
