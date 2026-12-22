@@ -569,3 +569,25 @@ a.btn { text-decoration: none; }
 
 /* Invoices report: unit on the left, vendor on the right */
 @media (min-width: 900px) { #viewInvoices .filters { grid-template-columns: 1fr 2fr; } }
+
+/* ===== 2026-12-22: phone - lock only header + sub-tabs; the rest scrolls, so the data gets the screen ===== */
+@media (max-width: 640px) {
+  .tabs, #viewAsBar, #app [id^="view"] > .assignbar, #app > #viewReports .filters, #viewVendorHub .filters, #storeBody .chips { position: static; box-shadow: none; }
+  #viewStore > .storehead { top: var(--barH, 56px); }
+  #viewStore > .seg { top: calc(var(--barH, 56px) + var(--storeH, 54px)); }
+  #app > #viewReports > .seg, #viewVendorHub > .seg { top: var(--barH, 56px); }
+  #storeRepSlot #viewReports > .seg { position: static; }
+  #viewApprove .group > .ghead { top: var(--barH, 56px); }
+  #app > #viewReports > .seg button, #viewStore > .seg button { padding: 6px 8px; font-size: 12.5px; }
+  body:has(#tabStore.on) #who::before { content: "Store · "; font-weight: 700; }
+  body:has(#tabWork.on) #who::before { content: "My work · "; font-weight: 700; }
+  body:has(#tabAssign.on) #who::before { content: "Assign approver · "; font-weight: 700; }
+  body:has(#tabPO.on) #who::before { content: "Make PO · "; font-weight: 700; }
+  body:has(#tabGoods.on) #who::before { content: "Status of goods · "; font-weight: 700; }
+  body:has(#tabHoNr.on) #who::before { content: "Material not received · "; font-weight: 700; }
+  body:has(#tabHoInv.on) #who::before { content: "Upload invoice · "; font-weight: 700; }
+  body:has(#tabRates.on) #who::before { content: "Check rates · "; font-weight: 700; }
+  body:has(#tabApprove.on) #who::before { content: "To approve · "; font-weight: 700; }
+  body:has(#tabReports.on) #who::before { content: "Reports · "; font-weight: 700; }
+  body:has(#tabVendorsHub.on) #who::before { content: "Vendors · "; font-weight: 700; }
+}
