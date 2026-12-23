@@ -1742,8 +1742,8 @@ function makePO_(user, req) {
     let hotel = hotelInfo_(req.shipTo || unit);
     if (req.shipPhone !== undefined && req.shipPhone !== null) {
       const ph = String(req.shipPhone).replace(/[^0-9+\-\/ ,]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
-      if (ph !== hotel.phone) { try { saveUnitPhone_(hotel.key, ph, user); } catch (e) { console.warn('Unit phone not saved: ' + e); } }
-      hotel = Object.assign({}, hotel, { phone: ph });
+      if (ph && ph !== hotel.phone) { try { saveUnitPhone_(hotel.key, ph, user); } catch (e) { console.warn('Unit phone not saved: ' + e); } }
+      if (ph) hotel = Object.assign({}, hotel, { phone: ph });
     }
     const billToHotel = hotelInfo_(req.billTo || unit);
     if (vendor[3] === true) {   // new vendor: add it to VENDORS first, so the P.O tab vendor cell (J15, list from VENDORS) accepts it
@@ -1831,7 +1831,7 @@ function unitPhoneSave_(user, req) {
   log_(user, 'UNIT PHONE', key, unitPhoneOf_(key, '') || '(cleared)');
   return { hotels: hotelList_() };
 }
-function unitPhoneOf_(key, fallback) { const v = unitPhones_()[normU_(key)]; return v !== undefined ? v : (fallback || ''); }
+function unitPhoneOf_(key, fallback) { const v = unitPhones_()[normU_(key)]; return v || fallback || ''; }   // a blank saved number never hides the P.O tab's number
 function saveUnitPhone_(key, phone, user) {
   key = String(key || '').trim(); phone = String(phone || '').replace(/[^0-9+\-\/ ,]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
   if (!key) return;

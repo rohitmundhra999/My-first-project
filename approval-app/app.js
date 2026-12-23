@@ -2300,7 +2300,7 @@ function renderPO(force) {
   const hOpts = (cur) => hl.map((h) => `<option value="${esc(h[0])}"${cur === h[0] ? ' selected' : ''}>${esc(h[1])}${h[2] ? ' (GST ' + esc(h[2]) + ')' : ''}</option>`).join('') + (hl.some((h) => h[0] === cur) ? '' : `<option value="${esc(cur)}" selected>${esc(cur)}</option>`);
   const shipToOpts = hOpts(f.shipTo), billToOpts = hOpts(f.billTo);
   const shipH = hl.find((h) => h[0] === f.shipTo);
-  if (f.shipPhone == null) f.shipPhone = shipH ? (shipH[4] || '') : '';   // saved number of the Ship To unit; HO can change it
+  if (f.shipPhone == null && shipH && shipH.length > 4) f.shipPhone = shipH ? (shipH[4] || '') : '';   // saved number of the Ship To unit; HO can change it
   const terms = (state.po.terms || []).map((t) => `<option ${t === f.terms ? 'selected' : ''}>${esc(t)}</option>`).join('');
   const priceRow = (l) => {
     const k = poKey(l), pr = state.poPrice[k] || {};
@@ -2387,6 +2387,7 @@ function makePO() {
     if (!(state.vendors || []).some((v) => v[0] === vendor)) return toast('Choose the vendor from the list (or add a new vendor).', true);
   }
   if (!(Number(f.days) >= 0)) return toast('Enter the delivery days.', true);
+  if (!String(f.shipPhone || '').trim()) return toast("Enter the unit's contact number. It is printed on the PO.", true);
   const total = lines.reduce((a, l) => a + lineTotal(l, state.poPrice[poKey(l)]), 0);
   const noRate = lines.filter((l) => { const pr = state.poPrice[poKey(l)] || {}; return pr.price === undefined || pr.price === ''; }).length;
   if (!confirm(`Make PO for ${state.poUnit}: ${lines.length} line${lines.length > 1 ? 's' : ''}, ${vendor || newVendor.name}, ${noRate === lines.length ? 'without rates' : 'total ' + money(total) + (noRate ? ` (${noRate} line${noRate > 1 ? 's' : ''} without rate)` : '')}?`)) return;
