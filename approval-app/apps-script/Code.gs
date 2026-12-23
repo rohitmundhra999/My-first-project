@@ -1606,6 +1606,7 @@ const PO_CFG = {
   CACHE: 'po_pending_' + MODE,
   RECENT: 'po_recent_' + MODE,   // lines approved in the last 15 min, so Make PO never misses them while its copy is being rebuilt
   POS: 'P.Os', VENDORS: 'VENDORS', TEMPLATE: 'P.O',
+  DOC: '1Y2WXkxZmseD2df0pQ_bueQgvjy3TrklMUK8oe4WvOj8',   // the sheet's PO document (PDFFORMAT)
   HOTELS: 'AH4:AL80',            // in the P.O tab: key, hotel name, address, phone, GST
   MAX_LINES: 100,                // the sheet's PO has room for 31 lines; the PDF adds rows for more
   TERMS: ['Advance (20%)', 'Advance (50%)', 'Advance (100%)', 'Normal Credit', 'Within 15 days'],
@@ -1851,67 +1852,48 @@ function saveUnitPhone_(key, phone, user) {
   unitPhones_.memo = null;
 }
 
-/** Makes the PO PDF from a copy of the sheet's P.O tab (same layout, logo and colours) and returns a Drive link. */
+/** Makes the PO PDF from the sheet's own PO document (PDFFORMAT), so app and sheet POs look the same. */
 function poPdf_(p) {
-  const ss = book_();
-  const tpl = ss.getSheetByName(PO_CFG.TEMPLATE);
-  let sh = null;
+  const folder = uploadFolder_('Purchase orders');
+  const copy = DriveApp.getFileById(PO_CFG.DOC).makeCopy('PO_TMP_' + p.poNo, folder);
   try {
-    sh = tpl.copyTo(ss).setName('PO_TMP_' + Date.now() + '_' + Math.floor(Math.random() * 1e4));
-    const put = (a1, v) => sh.getRange(a1).setValue(v);
-    const extra = Math.max(0, p.lines.length - 31);   // the template has 31 item rows; for more, rows are added in this temporary copy only
-    if (extra) {
-      sh.insertRowsAfter(53, extra);
-      sh.getRange(53, 1, 1, sh.getMaxColumns()).copyTo(sh.getRange(54, 1, extra, sh.getMaxColumns()), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
-      sh.setRowHeights(54, extra, sh.getRowHeight(53));
-    }
-    const F = (c, r) => c + (r + extra);   // footer cells move down by the added rows
-    sh.getRange('J24:T' + (54 + extra)).clearContent();
-    put('J13', '');
-    put('S8', "'" + Utilities.formatDate(p.date, CFG.TZ, 'dd-MMM-yy').toUpperCase());
-    put('S9', p.poNo);
-    put('J9', 'SUMMIT HOTELS AND RESORTS');
-    put('J10', PO_CFG.COMPANY_ADDR);
-    put('P12', p.hotel.name); put('P13', p.hotel.address);
-    put('J15', p.vendor[0]); put('J16', String(p.vendor[1] || '').toUpperCase()); put('J17', p.vendor[2] ? '(M) ' + p.vendor[2] : ''); put('J18', p.vendorEmail ? 'Email: ' + p.vendorEmail : '');
-    put('P16', p.billToHotel.name); put('P17', p.billToHotel.address);
-    put('P21', p.billToHotel.gst ? 'GST - ' + p.billToHotel.gst : '');
-    put('M19', p.days);
-    // PHONE box: plain white with black text (the template's box is dark)
-    sh.getRange('Q19:U19').setBackground('#ffffff').setFontColor('#000000');
-    put('Q19', p.hotel.phone ? "'" + p.hotel.phone : '');
-    const n = p.lines.length;
-    const col = (c, f) => sh.getRange(c + '24:' + c + (23 + n)).setValues(p.lines.slice(0, n).map(l => [f(l)]));
-    if (n) {
-      const qtyTxt = v => { const x = Number(v); return isFinite(x) && String(v).trim() !== '' ? "'" + String(Math.round(x * 1000) / 1000) : String(v || ''); };   // 2 not 2.0, 1.5 stays 1.5
-      col('J', l => l.orderNo); col('L', l => l.item); col('P', l => qtyTxt(l.qty)); col('Q', l => l.uom);
-      col('R', l => l.noRate ? '' : l.price); col('S', l => l.noRate ? '' : qtyTxt(l.tax)); col('T', l => l.noRate ? '' : l.total);   // no rate: left blank
-    }
-    // Item table: one neat font, text in the middle of each row so Qty / Unit are never cut by the lines (temporary copy only, template untouched)
-    const last = 54 + extra;
-    sh.getRange('J24:T' + last).setFontFamily('Oswald').setFontSize(9).setVerticalAlignment('middle');
-    sh.getRange('P24:T' + last).setHorizontalAlignment('center');
-    sh.getRange('R24:R' + last).setNumberFormat('#,##0.00'); sh.getRange('T24:T' + last).setNumberFormat('#,##0.00');
-    const subtotal = p.subtotal != null ? p.subtotal : p.total;
+    const doc = DocumentApp.openById(copy.getId()), body = doc.getBody();
+    const num = v => String(Math.round(Number(v) * 1000) / 1000);
+    const money = v => String(Math.round(Number(v) * 100) / 100);
     const allNoRate = p.lines.every(l => l.noRate);
-    put(F('T', 55), allNoRate ? '' : subtotal);
-    put(F('R', 57), 'DISCOUNT'); put(F('T', 57), p.discountAmt > 0 ? -p.discountAmt : '');
-    put(F('T', 59), allNoRate ? '' : p.total);
-    put(F('J', 56), p.note || '');   // exactly what HO wrote while making the PO (blank if nothing)
-    put(F('J', 58), 'Delivery Period'); put(F('L', 58), p.days + (Number(p.days) === 1 ? ' day' : ' days'));
-    if (p.terms) put(F('L', 59), p.terms);   // the box beside 'Payment with PO' (K59 is inside the label)
-    SpreadsheetApp.flush();
-    const url = 'https://docs.google.com/spreadsheets/d/' + ss.getId() + '/export?format=pdf&gid=' + sh.getSheetId() +
-      '&r1=4&c1=9&r2=' + (60 + extra) + '&c2=21&size=A4&portrait=true&fitw=true&gridlines=false&printtitle=false&sheetnames=false' +
-      '&pagenum=UNDEFINED&fzr=false&horizontal_alignment=CENTER&top_margin=0.4&bottom_margin=0.4&left_margin=0.3&right_margin=0.3';
-    const res = UrlFetchApp.fetch(url, { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
-    if (res.getResponseCode() !== 200) throw new Error('PDF export failed (' + res.getResponseCode() + ')');
-    const blob = res.getBlob().setName(p.poNo + '.pdf');
-    const file = uploadFolder_('Purchase orders').createFile(blob);
+    const subtotal = p.subtotal != null ? p.subtotal : p.total;
+    const table = body.getTables().filter(t => /ORDER/.test(t.getCell(0, 0).getText()))[0];
+    if (!table) throw new Error('PO item table not found in PDFFORMAT');
+    while (table.getNumRows() - 1 < p.lines.length) table.appendTableRow(table.getRow(table.getNumRows() - 1).copy());
+    for (let i = 1; i < table.getNumRows(); i++) {
+      const l = p.lines[i - 1];
+      const vals = !l ? ['', '', '', '', '', '', '0'] : [l.orderNo, l.item, String(l.qty).trim() !== '' && isFinite(Number(l.qty)) ? num(l.qty) : String(l.qty || ''), l.uom,
+        l.noRate ? '' : num(l.price), l.noRate ? '' : num(l.tax), l.noRate ? '' : money(l.total)];
+      vals.forEach((v, c) => {
+        const cell = table.getRow(i).getCell(c);
+        if (cell.getText() === String(v)) return;
+        const par = cell.getChild(0).asParagraph();
+        par.clear();
+        if (String(v)) par.appendText(String(v));
+      });
+    }
+    const fill = {
+      currentDate: Utilities.formatDate(p.date, CFG.TZ, 'dd-MMM-yy').toUpperCase(), PONum: p.poNo,
+      UNITGST: p.billToHotel.gst ? 'GST - ' + p.billToHotel.gst : '',
+      UnitName1: p.hotel.name, Address1: p.hotel.address, UnitName2: p.billToHotel.name, Address2: p.billToHotel.address,
+      UnitMobile: p.hotel.phone || '', VendorName: p.vendor[0], VendorMobile: p.vendor[2] ? '(M) ' + p.vendor[2] : '',
+      VA: [String(p.vendor[1] || '').toUpperCase(), p.vendorEmail ? 'Email: ' + p.vendorEmail : ''].filter(String).join('\n'),
+      subTOTAL: allNoRate ? '' : money(subtotal), Shipping: '', OtherEXP: p.discountAmt > 0 ? 'Discount -' + money(p.discountAmt) : '',
+      GrandTotal: allNoRate ? '' : money(p.total),
+      addNotes: [p.note, p.days !== '' && p.days != null ? 'Delivery Period: ' + p.days + (Number(p.days) === 1 ? ' day' : ' days') : '', p.terms ? 'Payment Terms: ' + p.terms : ''].filter(String).join('\n'),
+    };
+    Object.keys(fill).forEach(k => body.replaceText('\\{' + k + '\\}', String(fill[k] == null ? '' : fill[k]).replace(/\\/g, '\\\\').replace(/\$/g, '\\$')));
+    doc.saveAndClose();
+    const file = folder.createFile(copy.getAs('application/pdf').setName(p.poNo + '.pdf'));
     try { file.setSharing(DriveApp.Access.DOMAIN_WITH_LINK, DriveApp.Permission.VIEW); } catch (err) { console.warn('Sharing not changed: ' + err); }
     return 'https://drive.google.com/file/d/' + file.getId() + '/view?usp=drivesdk';
   } finally {
-    if (sh) try { ss.deleteSheet(sh); } catch (err) { console.warn('Temp PO sheet not deleted: ' + err); }
+    try { copy.setTrashed(true); } catch (err) { console.warn('Temp PO doc not removed: ' + err); }
   }
 }
 
