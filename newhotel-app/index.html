@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>New Hotel - Singalila Purchase</title><meta name="theme-color" content="#85161b">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png">
+<style>
+body{margin:0;font:16px system-ui,sans-serif;background:#f9f9f7;color:#111}
+header{position:sticky;top:0;background:#85161b;color:#fff;padding:8px 12px;z-index:2}
+header b{display:block}nav{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+button,select,input,textarea{font:inherit;padding:8px;border-radius:8px;border:1px solid #bbb;box-sizing:border-box}
+button{background:#85161b;color:#fff;border-color:#85161b;cursor:pointer}
+nav button{background:#fff;color:#85161b}nav button.on{background:#fab219;color:#111}
+main{max-width:900px;margin:auto;padding:12px}
+.card{background:#fff;border:1px solid #ddd;border-radius:12px;padding:12px;margin-bottom:10px}
+label{display:block;margin-top:8px;font-size:14px}label>*{width:100%}
+.row{display:flex;gap:6px;margin-top:6px}.row input{flex:1;min-width:0}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{border:1px solid #ddd;padding:4px;text-align:left}
+.scroll{overflow-x:auto}.r{text-align:right}#msg{color:#d03b3b;white-space:pre-wrap}
+@media print{header,button{display:none}}
+</style></head><body>
+<header><b>New Hotel - Singalila Purchase</b><span id="screen"></span><nav id="nav"></nav></header>
+<main><div id="msg"></div><div id="signin"></div><div id="view"></div></main>
+<script src="config.js"></script>
+<script src="https://accounts.google.com/gsi/client"></script>
+<script src="app.js"></script>
+</body></html>
