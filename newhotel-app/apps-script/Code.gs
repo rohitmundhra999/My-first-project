@@ -811,7 +811,7 @@ function sgStoreLines_() {
     prevMonth = mon;
     const orderNo = String(r[COL.ORDER - 1]).trim(), po = String(r[SCOL.PO - 1]).trim(), s = String(r[COL.APPROVAL - 1]).trim();
     const got = r[SCOL.RECEIVED - 1] !== '', inv = String(r[SCOL.INVOICE - 1]).trim().toUpperCase();
-    const open = s === 'Approved' && po && (!got || inv === 'UPDATE');
+    const open = s === 'On Hold' || (s === 'Approved' && (!po || !got || inv === 'UPDATE'));   // waiting work shows however old
     if (!orderNo || (!open && Date.UTC(year, mon - 1, day) < Date.now() - STORE_DAYS * 86400000)) return;
     const l = { row: SG_ROW + CFG.FIRST_ROW + i, o: orderNo, d: year + '-' + pad(mon) + '-' + pad(day), at: pad(day) + '-' + pad(mon) + ' ' + pad(+(m[3] || 0)) + ':' + pad(+(m[4] || 0)),
       cat: String(r[COL.CAT - 1]).trim(), it: String(r[COL.ITEM - 1]).trim(), q: num(r[COL.QTY - 1]), uom: String(r[COL.UOM - 1]).trim(), s: s === 'Pending' ? '' : s,
