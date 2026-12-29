@@ -1857,16 +1857,21 @@ function loadMeta(unit) {
   api('sync', { want: { meta: unit } }).then((r) => applySync(r, unit)).catch(() => {}).finally(() => { if (metaLoading === unit) metaLoading = ''; });
 }
 
+// Singalila raises through its own form, which takes only these choices and has no stock or photo field.
+const SG_FORM = { categories: ['STATIONARY', 'UNIFORM', 'REPAIR-MAINTENANCE', 'HOUSE KEEPING', 'F&B'],
+  uoms: ['Pcs', 'Pkt', 'Box', 'Meters', 'Inch', 'Kg', 'Gram', 'Ltr', 'Sq Ft', 'Rolls', 'Pairs', 'Set', 'Feet'] };
+
 function raiseHtml() {
-  const meta = { categories: sv.base.categories, uoms: sv.base.uoms, items: sv.meta[sv.unit]?.items || [] };
+  const sg = sv.unit === 'SINGALILA';
+  const meta = { ...(sg ? SG_FORM : sv.base), items: sv.meta[sv.unit]?.items || [] };
   if (!sv.draft) sv.draft = [blankLine()];
   const done = sv.done ? `<div class="done-msg">${sv.done.sending ? 'Sending' : 'Request sent'}: ${sv.done.lines.length} item${sv.done.lines.length > 1 ? 's' : ''} for ${esc(sv.done.unit)}.
-    HO will choose the approver.${sv.done.sending ? ' You can carry on.' : ` Order no: ${sv.done.lines.map((l) => `<code>${esc(l.orderNo)}</code>`).join(', ')}`}</div>` : '';
+    ${sv.done.unit === 'SINGALILA' ? `Goes to Singalila's own sheet.${sv.done.sending ? ' You can carry on.' : ' See My requests.'}` : `HO will choose the approver.${sv.done.sending ? ' You can carry on.' : ` Order no: ${sv.done.lines.map((l) => `<code>${esc(l.orderNo)}</code>`).join(', ')}`}`}</div>` : '';
   const cats = (sel) => '<option value="">Choose…</option>' + meta.categories.map((c) => `<option ${c === sel ? 'selected' : ''}>${esc(c)}</option>`).join('');
   const uoms = (sel) => '<option value="">Unit…</option>' + meta.uoms.map((u) => `<option ${u === sel ? 'selected' : ''}>${esc(u)}</option>`).join('');
   const ho = !!state.me.user.isHO;
   const uom2 = (sel) => uoms(sel) + (sel && !meta.uoms.includes(sel) ? `<option selected>${esc(sel)}</option>` : '');
-  const docBox = ho ? `<div class="card aidoc">
+  const docBox = ho && !sg ? `<div class="card aidoc">
       <div class="top"><h3>✨ Fill from a document</h3></div>
       <p class="sub">Upload a vendor list or quotation (photo, PDF or Excel; Hindi or English). AI fills the items below. Check and edit every line, then send.</p>
       <input type="file" id="reqDoc" accept="image/*,application/pdf,.xlsx,.xls,.csv" aria-label="Upload list or quotation" ${sv.aiBusy ? 'disabled' : ''}>
@@ -1882,11 +1887,11 @@ function raiseHtml() {
         <label class="field">Quantity needed<input data-f="qty" data-i="${i}" type="number" inputmode="decimal" min="0" step="any" required value="${esc(l.qty)}"></label>
         <label class="field">Unit<select data-f="uom" data-i="${i}" required>${uom2(l.uom)}</select></label>
         ${ho ? `<label class="field">Rate ₹ (optional)<input data-f="rate" data-i="${i}" type="number" inputmode="decimal" min="0" step="any" value="${esc(l.rate ?? '')}" placeholder="${sv.aiDoc ? 'Not in document' : ''}"></label>` : ''}
-        <label class="field">Stock in hand<input data-f="stock" data-i="${i}" type="number" inputmode="decimal" min="0" step="any" required value="${esc(l.stock)}" placeholder="0 if none"></label>
+        ${sg ? '' : `<label class="field">Stock in hand<input data-f="stock" data-i="${i}" type="number" inputmode="decimal" min="0" step="any" required value="${esc(l.stock)}" placeholder="0 if none"></label>
         <div class="field">Photo (optional)<div class="photorow">
           ${l.photo ? `<img class="thumb" src="${l.photo.preview}" alt="Photo of item ${i + 1}"><button type="button" class="btn sm ghost" data-rmphoto="${i}">Remove</button>`
             : `<input type="file" accept="image/*" data-photo="${i}" aria-label="Photo of item ${i + 1}">`}
-        </div></div>
+        </div></div>`}
       </div>
     </div>`).join('')}
     <div class="formfoot storeact">
@@ -2052,14 +2057,14 @@ async function aiReadReqDoc(file) {
 
 function submitRequest() {
   if (!noPreview()) return;
-  const meta = sv.base;
+  const sg = sv.unit === 'SINGALILA', meta = sg ? SG_FORM : sv.base;
   for (const [i, l] of sv.draft.entries()) {
     const n = `Item ${i + 1}: `;
     if (!l.item.trim()) return toast(n + 'enter the item name.', true);
     if (!meta.categories.includes(l.cat)) return toast(n + 'choose the category.', true);
     if (!(Number(l.qty) > 0)) return toast(n + 'enter the quantity needed.', true);
     if (!l.uom) return toast(n + 'choose the unit (Pcs, Kg…).', true);
-    if (l.stock === '' || Number(l.stock) < 0) return toast(n + 'enter the stock in hand (0 if none).', true);
+    if (!sg && (l.stock === '' || Number(l.stock) < 0)) return toast(n + 'enter the stock in hand (0 if none).', true);
   }
   const unit = sv.unit, draft = sv.draft;
   const lines = draft.map((l) => ({ item: l.item.trim(), category: l.cat, qty: Number(l.qty), uom: l.uom, stock: l.stock, photo: l.photo ? { type: l.photo.type, data: l.photo.data } : null, rate: Number(l.rate) > 0 ? Number(l.rate) : 0 }));
