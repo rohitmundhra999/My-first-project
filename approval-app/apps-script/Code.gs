@@ -3509,7 +3509,7 @@ function taskRead_(user, req, realUser) {
   checkFile_(req.audio, ['audio/webm', 'audio/mp4', 'audio/ogg', 'audio/wav'], 6 * 1024 * 1024, 'Recording');
   const out = geminiJson_([{ inline_data: { mime_type: req.audio.type, data: req.audio.data } }, { text:
     'First put in "heard" the exact words spoken in this recording. If nobody is speaking (silence, noise, beep, music), heard must be "" and tasks must be []. ' +
-    'Use ONLY what is in heard: it is a voice note from an office in India (Hindi, English or mixed). Write each job to be done as one short clear line in simple English ' +
+    'Use ONLY what is in heard: it is a voice note from an office in India (Hindi, English or mixed). The whole recording is ONE task, even if it has several steps joined by "and": return exactly one item holding the full message in simple English, keeping every detail including the reason or purpose ("so that ..."). Return more than one only when the speaker clearly says it is a separate work ("next work", "second work", "another task"). ' +
     '(names of people, vendors and items kept as spoken). This is the purchase department of Summit Hotels and Resorts: common words are PO (purchase order), invoice, GST, vendor, refund, payment, material, quotation. Correct words the speech clearly misheard using this context (for example "pure" or "pee oh" means PO, "wolf" or "off" before a hotel unit means "of"), drop filler words, and keep the meaning. unit = the hotel unit meant, copied exactly from this list, else empty: ' + allUnits_().join(', ') +
     '. due = date as yyyy-mm-dd only if a day or date is spoken (today is ' + taskNow_('yyyy-MM-dd, EEEE') + '), else empty. ' +
     'If there is no clear speech, return an empty list. Never invent anything.' }],
