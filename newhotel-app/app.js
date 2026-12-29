@@ -1869,7 +1869,7 @@ function loadMeta(unit) {
 }
 
 // Singalila raises through its own form, which takes only these choices and has no stock or photo field.
-const SG_FORM = { categories: ['STATIONARY', 'UNIFORM', 'REPAIR-MAINTENANCE', 'HOUSE KEEPING', 'F&B'],
+const SG_FORM = { categories: ['STATIONARY', 'UNIFORM', 'REPAIR-MAINTENANCE', 'HOUSE KEEPING', 'F&B', 'PROJECT', 'MEP', 'INTERIOR', 'CIVIL'],
   uoms: ['Pcs', 'Pkt', 'Box', 'Meters', 'Inch', 'Kg', 'Gram', 'Ltr', 'Sq Ft', 'Rolls', 'Pairs', 'Set', 'Feet'] };
 
 function raiseHtml() {
