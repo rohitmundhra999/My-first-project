@@ -2909,7 +2909,7 @@ function cxBtns(p) {
       : '<span class="sub">Cancelled PO copy is being made – tap ↻ in a minute</span>')
       + (isAdminNow() ? `<button type="button" class="btn sm ghost" data-pounx="${esc(p.po)}">Undo cancel</button>` : '');
   }
-  return canEditVendors() && p.g === 'none' && p.s === 'Invoice pending' && !p.ic ? `<button type="button" class="btn sm danger" data-pocx="${esc(p.po)}">Cancel PO</button>` : '';
+  return canEditVendors() && p.g === 'none' && p.s === 'Invoice pending' && !p.ic && !/singalila/i.test(p.u) ? `<button type="button" class="btn sm danger" data-pocx="${esc(p.po)}">Cancel PO</button>` : '';
 }
 async function cancelPO(po) {
   if (!noPreview()) return;
