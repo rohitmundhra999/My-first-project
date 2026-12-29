@@ -1351,6 +1351,7 @@ function invoiceIndex_() {
 /** PO number -> link of the PO file (P.Os tab B:C), last few thousand POs. */
 function poLinks_() {
   const out = {};
+  const sgNos = sgPoNos_();
   books_().reverse().forEach(book => {   // main sheet read last, so its links always win
     const sh = book.getSheetByName(STORE_CFG.POS);
     const last = sh ? sh.getLastRow() : 0;
@@ -1358,7 +1359,7 @@ function poLinks_() {
     const first = Math.max(2, last - 4000 + 1);
     sh.getRange(first, 2, last - first + 1, 2).getValues().forEach(r => {
       const k = String(r[0]).trim().toUpperCase();
-      if (k && /^https?:\/\//.test(String(r[1]))) out[k] = String(r[1]).trim();
+      if (k && (book !== SG_BOOK_ || sgNos[k]) && /^https?:\/\//.test(String(r[1]))) out[k] = String(r[1]).trim();
     });
   });
   return out;
@@ -2686,13 +2687,13 @@ function invoiceReportBuild_() {
   const b = book_(), fd = v => (v instanceof Date ? Utilities.formatDate(v, CFG.TZ, 'yyyy-MM-dd') : String(v || '').trim());
   const url = v => (/^https?:\/\//.test(String(v)) ? String(v).trim() : '');
   // PO number -> details (P.Os: A order no, B PO no, C link, D date, E vendor, F days, G total, H unit; one row per line)
-  const po = {};
-  books_().forEach(book => { const ps = book.getSheetByName(STORE_CFG.POS);
+  const po = {}, sgNos = sgPoNos_();
+  books_().forEach((book, n) => { const ps = book.getSheetByName(STORE_CFG.POS);
   if (ps && ps.getLastRow() >= 2) {
     const last = ps.getLastRow(), first = 2;   // whole P.Os tab (Invoices report shows every invoice)
     ps.getRange(first, 1, last - first + 1, 8).getValues().forEach(r => {
       const k = String(r[1]).trim().toUpperCase();
-      if (!k) return;
+      if (!k || (n && !sgNos[k])) return;   // Singalila's tab also holds old copies of other units' POs
       const p = po[k] || (po[k] = { no: String(r[1]).trim(), l: '', d: '', v: '', t: 0, u: '', n: 0 });
       p.n++; if (!p.l) p.l = url(r[2]); if (!p.d) p.d = fd(r[3]); if (!p.v) p.v = String(r[4]).trim();
       if (!p.t) p.t = Number(String(r[6]).replace(/[^0-9.]/g, '')) || 0; if (!p.u && !/^#/.test(String(r[7] || ''))) p.u = String(r[7] || '').trim();
@@ -2714,7 +2715,7 @@ function invoiceReportBuild_() {
     });
   }
   // Singalila's invoices (only those of its own POs), slotted in by upload date
-  const sgNos = sgPoNos_(), sgRows = [], si = sgBook_() && sgBook_().getSheetByName(STORE_CFG.INVOICES);
+  const sgRows = [], si = sgBook_() && sgBook_().getSheetByName(STORE_CFG.INVOICES);
   const sgLast = si ? lastFilled_(si, 1) : 0;
   if (sgLast >= 2) si.getRange(2, 1, sgLast - 1, 6).getValues().forEach(r => {
     const k = String(r[0]).trim().toUpperCase();
