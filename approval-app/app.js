@@ -681,11 +681,11 @@ function exportData(which) {
       pdfCols: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
     };
   }
-  if (which === 'inv') {
-    const rows = invoiceRows();
+  if (which === 'inv' || which === 'myinv') {
+    const mine = which === 'myinv', rows = mine ? sv.invHit || [] : invoiceRows();
     return {
-      title: 'Invoices', file: `Invoices ${stamp}`, money: 5,
-      filters: filterText([['Vendor', IF.vendor || IF.vtext.trim()], ['Unit', IF.unit], ['Search', IF.q.trim()]]),
+      title: 'Invoices', file: mine ? `Invoices ${sv.unit} ${stamp}` : `Invoices ${stamp}`, money: 5,
+      filters: mine ? filterText([['Unit', sv.unit], ['Vendor', sv.ven], ['Search', sv.q.trim()]]) : filterText([['Vendor', IF.vendor || IF.vtext.trim()], ['Unit', IF.unit], ['Search', IF.q.trim()]]),
       head: ['#', 'Vendor', 'Invoice No', 'Invoice date', 'Uploaded', 'Invoice amount', 'PO No', 'PO date', 'Unit', 'PO amount', 'Invoice link', 'PO link'],
       body: rows.map((r, i) => [i + 1, r.v, r.inv, r.idt ? fmtDate(r.idt) : '', r.up ? fmtDate(r.up) : '', r.amt, r.po, r.pd ? fmtDate(r.pd) : '', r.u, r.pt, r.il, r.pl]),
       pdfCols: [0, 1, 2, 3, 5, 6, 7, 8, 9],
@@ -2051,7 +2051,9 @@ function invoicedHtml(all, q) {
       <div class="items">${esc((items[r.po.toUpperCase()] || []).join(', '))}</div>
       <div class="filelinks">${fileLinks(r.pl, 'PO', 'PO ' + r.po)}${fileLinks(r.il, 'invoice', 'Invoice ' + r.po)}</div>
     </article>`).join('');
-  return { rows, vens, count: hit.length, html: !rows ? '<p class="empty">Loading all invoices…</p>' : (hit.length ? list : '<p class="empty">No invoices.</p>')
+  sv.invHit = hit;   // what the Download / Share buttons below save
+  const bar = hit.length ? `<div class="dl" aria-label="Download this report"><span class="sub">Download</span><button class="btn sm" data-dl="myinv" data-fmt="xlsx">Excel</button><button class="btn sm" data-dl="myinv" data-fmt="pdf">PDF</button><span class="sub">Share</span><button class="btn sm" data-share="myinv" data-fmt="pdf">PDF</button><button class="btn sm" data-share="myinv" data-fmt="xlsx">Excel</button><button class="btn sm" data-share="myinv" data-fmt="png">Snapshot</button></div>` : '';
+  return { rows, vens, count: hit.length, html: !rows ? '<p class="empty">Loading all invoices…</p>' : bar + (hit.length ? list : '<p class="empty">No invoices.</p>')
     + (hit.length > sv.show ? `<button class="btn sm more" id="sMore">Show more (${hit.length - sv.show} left)</button>` : '') };
 }
 
