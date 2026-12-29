@@ -3183,7 +3183,9 @@ $('wMic').onclick = async () => {
     $('wMic').disabled = false;
   };
   rec.start();
-  $('wMic').classList.add('on'); $('wMic').textContent = '⏹ Listening… tap to stop'; $('wMsg').textContent = '';
+  let secs = 0;
+  const tick = () => { if (WK.rec !== rec) return; $('wMsg').textContent = `Recording ${secs++}s. Speak, then tap the button again.`; setTimeout(tick, 1000); };
+  $('wMic').classList.add('on'); $('wMic').textContent = '⏹ Listening… tap to stop'; tick();
 };
 
 /** The recording as 16 kHz mono WAV (the AI reads this reliably); a silent recording is never sent. */
@@ -3201,36 +3203,3 @@ async function toWav(blob) {
   return new Promise((ok) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.readAsDataURL(new Blob([d])); });
 }
 
-// ---------- My work: instant voice typing by the phone / browser itself (the recorder above stays for those without it) ----------
-const Speech = self.SpeechRecognition || self.webkitSpeechRecognition;
-function workLine(work) {   // unit and date picked out of the words
-  const flat = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, ''), t = work.toLowerCase(), day = new Date();
-  const unit = WK.units.find((u) => flat(work).includes(flat(u))) || '';
-  const m = t.match(/\b(\d{1,2})(?:st|nd|rd|th)? (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/);
-  const add = /day after|parso/.test(t) ? 2 : /tomorrow|\bkal\b/.test(t) ? 1 : /\btoday\b|\baaj\b/.test(t) ? 0 : -1;
-  if (m) { day.setMonth(MONTHS.findIndex((x) => x.toLowerCase() === m[2]), +m[1]); if (day < new Date(Date.now() - 864e5)) day.setFullYear(day.getFullYear() + 1); }
-  else if (add >= 0) day.setDate(day.getDate() + add);
-  return { work, unit, due: m || add >= 0 ? day.toLocaleDateString('en-CA') : '' };
-}
-if (Speech) $('wMic').onclick = () => {   // tap to start, tap again to stop: pauses do not end it
-  if (WK.rec) return WK.rec.stop();
-  const rec = new Speech(), idle = '🎤 Tap and speak';
-  let done = '', now = '', failed = '', stop = false;
-  const finish = () => {
-    clearTimeout(limit); WK.rec = null; $('wMic').classList.remove('on'); $('wMic').textContent = idle;
-    if (done) { const line = workLine(done); WK.draft.push({ ...line, unit: line.unit || WK.unit }); renderDraft(); $('wMsg').textContent = 'Check below, then tap Save.'; }
-    else $('wMsg').textContent = failed || 'I could not hear you. Please try again.';
-  };
-  const halt = () => { stop = true; rec.stop(); }, limit = setTimeout(halt, 180000);
-  rec.lang = 'en-IN'; rec.interimResults = true;
-  rec.continuous = !/Android/i.test(navigator.userAgent);   // Android repeats words in continuous mode; it is restarted instead
-  rec.onresult = (e) => { now = [...e.results].map((r) => r[0].transcript).join(''); $('wMsg').textContent = `${done} ${now}`.trim(); };
-  rec.onerror = (e) => { if (e.error === 'no-speech') return; stop = true; failed = e.error === 'not-allowed' ? 'Please allow the microphone.' : 'Voice did not work. Use the mic on your keyboard in the box below.'; };
-  rec.onend = () => {
-    done = `${done} ${now}`.trim(); now = '';
-    if (!stop) try { return rec.start(); } catch (e) { /* cannot restart: keep what was heard */ }
-    finish();
-  };
-  rec.start(); WK.rec = { stop: halt };
-  $('wMic').classList.add('on'); $('wMic').textContent = '⏹ Listening… tap to stop'; $('wMsg').textContent = '';
-};
