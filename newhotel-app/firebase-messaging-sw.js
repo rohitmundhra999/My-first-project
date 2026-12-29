@@ -6,7 +6,7 @@ self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 
 // Speed: app files are kept on the phone. Versioned files (?v=...) and libraries open straight from the phone;
 // the page itself is checked online first (max 1.5 s) so a new version shows at once, else the kept copy opens.
-const SHELL = 'nh-shell-v1';
+const SHELL = 'nh-shell-v2';
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
