@@ -730,6 +730,49 @@ function sgSnap_() {
   } catch (e) { console.error('Singalila FMS: ' + e); }
   return SG_SNAP_;
 }
+// ----- Singalila requests: their own purchase form, so they land only in their own sheet -----
+function sgRaise_(user, unit, req) {
+  const lines = Array.isArray(req.lines) ? req.lines : [];
+  if (!lines.length || lines.length > STORE_CFG.MAX_LINES) throw appError_('BAD_REQUEST', 'Add 1 to ' + STORE_CFG.MAX_LINES + ' items.');
+  if (req.doc || lines.some(l => l.photo)) throw appError_('BAD_REQUEST', "Singalila's form cannot take photos or files yet. Please remove them and send again.");
+  const form = FormApp.openByUrl(sgBook_().getSheetByName(FORMDATA.TAB).getFormUrl()), qs = form.getItems();
+  const choice = (list, v, what) => {
+    const all = list.getChoices().map(c => c.getValue()), hit = all.find(c => String(c).trim().toLowerCase() === String(v || '').trim().toLowerCase());
+    if (hit === undefined) throw appError_('BAD_REQUEST', what + ' for Singalila must be one of: ' + all.join(', ') + '.');
+    return hit;
+  };
+  // every line is checked before anything is sent
+  const ready = lines.map((l, i) => {
+    const item = String(l.item || '').replace(/\s+/g, ' ').trim(), qty = Number(l.qty);
+    if (!item || item.length > 100) throw appError_('BAD_REQUEST', 'Item ' + (i + 1) + ': enter the item name.');
+    if (!(qty > 0) || qty > 1e6) throw appError_('BAD_REQUEST', 'Item ' + (i + 1) + ': enter a quantity above 0.');
+    const u = qs[0].asMultipleChoiceItem(), c = qs[1].asMultipleChoiceItem(), m = qs[4].asListItem();
+    return { item: item, qty: qty, uom: String(l.uom || ''), answers: [u.createResponse(choice(u, unit, 'Unit')), c.createResponse(choice(c, l.category, 'Category')),
+             qs[2].asTextItem().createResponse(item), qs[3].asTextItem().createResponse(String(qty)), m.createResponse(choice(m, l.uom, 'Unit of measure'))] };
+  });
+  withLock_(() => ready.forEach(l => { const r = form.createResponse(); l.answers.forEach(x => r.withItemResponse(x)); r.submit(); }));
+  log_(user, 'REQUEST', '', unit + ' (own sheet): ' + ready.map(l => l.item + ' x' + l.qty + ' ' + l.uom).join('; '));
+  SpreadsheetApp.flush();
+  CacheService.getScriptCache().remove(storeKey_(unit));
+  scheduleRefresh_();
+  return { raised: ready.length, unit: unit, lines: ready.map(l => ({ orderNo: '', item: l.item, qty: l.qty, uom: l.uom })) };
+}
+/** Singalila lines that have no PO yet (last 60 days), for its My requests list. Lines with a PO stay report-only for now,
+ * because Receive and Upload invoice still write into the main sheet. */
+function sgStoreLines_() {
+  const snap = sgSnap_(), now = new Date(Date.now() + 330 * 60000), out = [], pad = v => (v < 10 ? '0' : '') + v;
+  snap.rows.forEach((r, i) => {
+    const m = String(snap.stamps[i][0]).match(/^(\d{1,2})-(\d{1,2})(?:\((\d{1,2}):(\d{2})\))?/);
+    const orderNo = String(r[COL.ORDER - 1]).trim();
+    if (!m || !orderNo || String(r[SCOL.PO - 1]).trim()) return;
+    const day = +m[1], mon = +m[2], year = mon > now.getUTCMonth() + 1 ? now.getUTCFullYear() - 1 : now.getUTCFullYear();
+    if (Date.UTC(year, mon - 1, day) < Date.now() - 60 * 86400000) return;
+    out.push({ row: 1000000 + CFG.FIRST_ROW + i, o: orderNo, d: year + '-' + pad(mon) + '-' + pad(day), at: pad(day) + '-' + pad(mon) + ' ' + pad(+(m[3] || 0)) + ':' + pad(+(m[4] || 0)),
+      cat: String(r[COL.CAT - 1]).trim(), it: String(r[COL.ITEM - 1]).trim(), q: r[COL.QTY - 1], uom: String(r[COL.UOM - 1]).trim(),
+      s: String(r[COL.APPROVAL - 1]).trim(), ap: String(r[COL.APPROVED_BY - 1]).trim(), aq: r[COL.APPR_QTY - 1], rcv: '', inv: '' });
+  });
+  return out.reverse();
+}
 /** FMS lines for the reports, one set per sheet; each sheet counts its years from its own first row. */
 function reportSnaps_() {
   const a = fmsSnap_(), b = sgSnap_();
@@ -1322,6 +1365,7 @@ function storeLines_() {
     (byUnit[unit] = byUnit[unit] || []).push(l);
   });
   const asOf = Utilities.formatDate(new Date(), CFG.TZ, 'dd MMM yyyy, HH:mm');
+  byUnit[normU_(SG.UNIT)] = (byUnit[normU_(SG.UNIT)] || []).concat(sgStoreLines_());
   const units = unique_(storeMetaData_().units.map(normU_).concat(Object.keys(byUnit)));
   units.forEach(u => {
     const lines = (byUnit[u] || []).reverse(), pol = polByUnit[u] || {}, ivl = ivlByUnit[u] || {};
@@ -1378,7 +1422,7 @@ function storeList_(user, req) {
 /** Storekeeper: raise a purchase request with one or more lines. */
 function storeRaise_(user, req) {
   const unit = checkUnit_(user, req.unit);
-  if (normU_(unit) === normU_(SG.UNIT)) throw appError_('BAD_REQUEST', 'Singalila requests from the app are not switched on yet. Please use the purchase form for now.');
+  if (normU_(unit) === normU_(SG.UNIT)) return sgRaise_(user, unit, req);
   const meta = storeMetaData_();
   const lines = Array.isArray(req.lines) ? req.lines : [];
   if (!lines.length) throw appError_('BAD_REQUEST', 'Add at least one item.');
