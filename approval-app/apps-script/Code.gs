@@ -66,7 +66,7 @@ function doPost(e) {
     const realUser = auth_(req.idToken);
     const handlers = { me: me_, hoList: hoList_, assign: assign_, myList: myList_, decide: decide_, hoDecide: hoDecide_, register: register_,
       reports: (u, r) => scopeReports_(u, reports_(u, r)), decisions: (u, r) => scopeReports_(u, decisions_(u, r)), testPush: testPush_,
-      storeMeta: storeMeta_, storeList: storeList_, storeRaise: storeRaise_, storeReceive: storeReceive_, storeInvoice: storeInvoice_,
+      sgDecide: sgDecide_, sgVendors: sgVendors_, storeMeta: storeMeta_, storeList: storeList_, storeRaise: storeRaise_, storeReceive: storeReceive_, storeInvoice: storeInvoice_,
       invoiceRead: invoiceRead_, sync: sync_, makePO: makePO_, editItem: editItem_, goodsList: goodsList_, goodsSave: goodsSave_, fileData: fileData_, poCancel: poCancel_, poUncancel: poUncancel_, readInvoice: readInvoice_, reqRead: reqRead_, hoReceiveList: hoReceiveList_, rateList: rateList_, rateCompare: rateCompare_, vendorList: vendorList_, vendorSave: vendorSave_, unitPhoneSave: unitPhoneSave_, invoiceReport: invoiceReport_, statementCheck: statementCheck_, taskList: taskList_, taskSave: taskSave_, taskRead: taskRead_, fsToken: fsTokenAction_ };
     const fn = handlers[req.action];
     if (!fn) throw appError_('BAD_REQUEST', 'Unknown action.');
@@ -188,7 +188,7 @@ function pack_(list) {
 // another user sees it. Preview is READ-ONLY: nothing can be assigned, decided or registered while
 // previewing, so the sheet and the APP LOG always show the real person who acted.
 
-const WRITE_ACTIONS = ['assign', 'decide', 'hoDecide', 'register', 'storeRaise', 'storeReceive', 'storeInvoice', 'makePO', 'unitPhoneSave', 'editItem', 'goodsSave', 'vendorSave', 'poCancel', 'poUncancel', 'taskSave'];
+const WRITE_ACTIONS = ['assign', 'decide', 'hoDecide', 'register', 'storeRaise', 'storeReceive', 'storeInvoice', 'makePO', 'unitPhoneSave', 'editItem', 'goodsSave', 'sgDecide', 'vendorSave', 'poCancel', 'poUncancel', 'taskSave'];
 
 function isAdmin_(u) {
   if (u.isAdmin) return true;
@@ -715,6 +715,13 @@ function sgBook_() {   // null if switched off or not readable: the other units'
   return SG_BOOK_;
 }
 const books_ = () => [book_(), sgBook_()].filter(Boolean);
+const sgMap_ = r => r.slice(0, 5).concat('', r.slice(5, 10), '', r[10], r.slice(12));   // their row -> main column layout
+const SG_ROW = 1000000;                                   // app row number of a Singalila line = SG_ROW + its FMS row
+const isSg_ = items => items.every(it => it.row > SG_ROW);
+const sgRead_ = (sh, row) => sgMap_(sh.getRange(row - SG_ROW, 1, 1, SG.COLS).getValues()[0]);
+const SG_APPROVERS = ['U.M', 'Prarit Aggarwal', 'Sumit Mitruka', 'Big Boss', 'Sumit Periwal', 'Niharika Mitruka', 'Rohit Mundhra', 'Deepak Bothra'];   // their APPROVED BY drop-down
+const SG_HOTEL = { key: 'SINGALILA', name: 'Panache Resorts Pvt. Ltd.', address: 'Uttora Township, Opposite Gossainpur Check Post, Bagdogra, Siliguri - 734013', phone: '78724 47429', gst: '19AAJCP3353M1ZW' };   // as on their P.O tab
+function sgChanged_() { SpreadsheetApp.flush(); SG_SNAP_ = null; CacheService.getScriptCache().remove(storeKey_(SG.UNIT)); scheduleRefresh_(); }
 /** Singalila FMS lines, moved into the main FMS column layout (it has no ITEM PIC and no APPROVER column). */
 function sgSnap_() {
   if (SG_SNAP_) return SG_SNAP_;
@@ -723,7 +730,7 @@ function sgSnap_() {
   const b = sgBook_(), sh = b && b.getSheetByName(CFG.FMS);
   const n = sh ? sh.getLastRow() - CFG.FIRST_ROW + 1 : 0;
   if (n > 0) SG_SNAP_ = {
-    rows: sh.getRange(CFG.FIRST_ROW, 1, n, SG.COLS).getValues().map(r => r.slice(0, 5).concat('', r.slice(5, 10), '', r[10], r.slice(12))),
+    rows: sh.getRange(CFG.FIRST_ROW, 1, n, SG.COLS).getValues().map(sgMap_),
     stamps: sh.getRange(CFG.FIRST_ROW, COL.TS, n, 1).getDisplayValues(),
     acted: sh.getRange(CFG.FIRST_ROW, 9, n, 1).getDisplayValues(),
   };
@@ -757,21 +764,65 @@ function sgRaise_(user, unit, req) {
   scheduleRefresh_();
   return { raised: ready.length, unit: unit, lines: ready.map(l => ({ orderNo: '', item: l.item, qty: l.qty, uom: l.uom })) };
 }
-/** Singalila lines that have no PO yet (last 60 days), for its My requests list. Lines with a PO stay report-only for now,
- * because Receive and Upload invoice still write into the main sheet. */
+/** Singalila approves its own lines, on behalf of the approver picked (their sheet has no approver column). */
+function sgDecide_(user, req) {
+  checkUnit_(user, SG.UNIT);
+  const decision = ['Approved', 'On Hold', 'Rejected'].find(d => d === req.decision), by = SG_APPROVERS.find(a => a === req.approver);
+  if (!decision) throw appError_('BAD_REQUEST', 'Choose Approved, On Hold or Rejected.');
+  if (!by) throw appError_('BAD_REQUEST', 'Choose who approved.');
+  const remark = String(req.remark || '').trim().slice(0, 150);
+  if (decision === 'Rejected' && !remark) throw appError_('BAD_REQUEST', 'Give the reason for rejection.');
+  const items = cleanItems_(req.items), done = [], skipped = [];
+  withLock_(() => {
+    const sh = sgBook_().getSheetByName(CFG.FMS);
+    items.forEach(it => {
+      const skip = why => skipped.push({ orderNo: it.orderNo, why: why });
+      const r = sgRead_(sh, it.row), cur = String(r[COL.APPROVAL - 1]).trim();
+      if (String(r[COL.ORDER - 1]).trim() !== it.orderNo) return skip('Line moved in the sheet. Refresh and try again.');
+      if (cur && cur !== 'On Hold' && cur !== 'Pending') return skip('Already ' + cur + '.');
+      const qty = it.qty === null ? Number(r[COL.QTY - 1]) || 0 : it.qty;
+      if (decision === 'Approved' && !(qty > 0)) return skip('Enter a quantity above 0.');
+      const row = it.row - SG_ROW;
+      sh.getRange(row, 9, 1, 3).setValues([[new Date(), decision, by]]);   // I actual, J approval, K approved by
+      if (qty > 0) sh.getRange(row, 13).setValue(qty);                     // M quantity
+      done.push(it.orderNo + (qty > 0 ? ' x' + qty : ''));
+    });
+    if (done.length) log_(user, decision.toUpperCase(), done.join(', '), 'Singalila, approved by ' + by + (remark ? ': ' + remark : ''));
+  });
+  if (done.length) sgChanged_();
+  return { decided: done.length, decision: decision, skipped: skipped };
+}
+function sgVendors_(user) { checkUnit_(user, SG.UNIT); return { list: vendors_(sgBook_()).list }; }
+/** Singalila's store list, in the same shape as the other units: last 60 days, plus anything still to receive or invoice. */
 function sgStoreLines_() {
-  const snap = sgSnap_(), now = new Date(Date.now() + 330 * 60000), out = [], pad = v => (v < 10 ? '0' : '') + v;
+  const out = { lines: [], pol: {}, ivl: {} }, snap = sgSnap_(), book = sgBook_();
+  if (!book || !snap.rows.length) return out;
+  const links = {}, invs = invoiceIndex_(book), pad = v => (v < 10 ? '0' : '') + v, num = v => (v === '' ? '' : (isFinite(Number(v)) ? Number(v) : String(v)));
+  const ps = book.getSheetByName(STORE_CFG.POS), last = ps.getLastRow();
+  if (last > 1) ps.getRange(2, 2, last - 1, 2).getValues().forEach(r => { if (/^https?:/.test(String(r[1]))) links[String(r[0]).trim().toUpperCase()] = String(r[1]).trim(); });
+  let year = SG.START_YEAR, prevMonth = 1;
   snap.rows.forEach((r, i) => {
     const m = String(snap.stamps[i][0]).match(/^(\d{1,2})-(\d{1,2})(?:\((\d{1,2}):(\d{2})\))?/);
-    const orderNo = String(r[COL.ORDER - 1]).trim();
-    if (!m || !orderNo || String(r[SCOL.PO - 1]).trim()) return;
-    const day = +m[1], mon = +m[2], year = mon > now.getUTCMonth() + 1 ? now.getUTCFullYear() - 1 : now.getUTCFullYear();
-    if (Date.UTC(year, mon - 1, day) < Date.now() - 60 * 86400000) return;
-    out.push({ row: 1000000 + CFG.FIRST_ROW + i, o: orderNo, d: year + '-' + pad(mon) + '-' + pad(day), at: pad(day) + '-' + pad(mon) + ' ' + pad(+(m[3] || 0)) + ':' + pad(+(m[4] || 0)),
-      cat: String(r[COL.CAT - 1]).trim(), it: String(r[COL.ITEM - 1]).trim(), q: r[COL.QTY - 1], uom: String(r[COL.UOM - 1]).trim(),
-      s: String(r[COL.APPROVAL - 1]).trim(), ap: String(r[COL.APPROVED_BY - 1]).trim(), aq: r[COL.APPR_QTY - 1], rcv: '', inv: '' });
+    if (!m) return;
+    const day = +m[1], mon = +m[2];
+    if (prevMonth - mon >= 6) year++;
+    prevMonth = mon;
+    const orderNo = String(r[COL.ORDER - 1]).trim(), po = String(r[SCOL.PO - 1]).trim(), s = String(r[COL.APPROVAL - 1]).trim();
+    const got = r[SCOL.RECEIVED - 1] !== '', inv = String(r[SCOL.INVOICE - 1]).trim().toUpperCase();
+    const open = s === 'Approved' && po && (!got || inv === 'UPDATE');
+    if (!orderNo || (!open && Date.UTC(year, mon - 1, day) < Date.now() - STORE_DAYS * 86400000)) return;
+    const l = { row: SG_ROW + CFG.FIRST_ROW + i, o: orderNo, d: year + '-' + pad(mon) + '-' + pad(day), at: pad(day) + '-' + pad(mon) + ' ' + pad(+(m[3] || 0)) + ':' + pad(+(m[4] || 0)),
+      cat: String(r[COL.CAT - 1]).trim(), it: String(r[COL.ITEM - 1]).trim(), q: num(r[COL.QTY - 1]), uom: String(r[COL.UOM - 1]).trim(), s: s === 'Pending' ? '' : s,
+      ap: String(r[COL.APPROVED_BY - 1]).trim(), aq: num(r[COL.APPR_QTY - 1]), rcv: got ? num(r[SCOL.RECEIVED - 1]) : '', inv: inv === 'UPDATE' ? 'pending' : (inv === 'INVOICE' ? 'done' : '') };
+    if (po) {
+      const k = po.toUpperCase();
+      l.po = po; l.amt = Number(String(r[SCOL.PO_AMT - 1]).replace(/[^0-9.]/g, '')) || 0; l.ven = String(r[SCOL.VENDOR - 1]).trim();
+      if (links[k]) out.pol[po] = links[k];
+      if (inv === 'INVOICE' && invs[k]) out.ivl[po] = invs[k];
+    }
+    out.lines.push(l);
   });
-  return out.reverse();
+  return out;
 }
 /** FMS lines for the reports, one set per sheet; each sheet counts its years from its own first row. */
 function reportSnaps_() {
@@ -1365,7 +1416,8 @@ function storeLines_() {
     (byUnit[unit] = byUnit[unit] || []).push(l);
   });
   const asOf = Utilities.formatDate(new Date(), CFG.TZ, 'dd MMM yyyy, HH:mm');
-  byUnit[normU_(SG.UNIT)] = (byUnit[normU_(SG.UNIT)] || []).concat(sgStoreLines_());
+  const sgs = sgStoreLines_(), sgk = normU_(SG.UNIT);
+  byUnit[sgk] = (byUnit[sgk] || []).concat(sgs.lines); polByUnit[sgk] = sgs.pol; ivlByUnit[sgk] = sgs.ivl;
   const units = unique_(storeMetaData_().units.map(normU_).concat(Object.keys(byUnit)));
   units.forEach(u => {
     const lines = (byUnit[u] || []).reverse(), pol = polByUnit[u] || {}, ivl = ivlByUnit[u] || {};
@@ -1376,9 +1428,9 @@ function storeLines_() {
 }
 
 /** PO number -> uploaded invoice {n: number, d: date, a: amount, l: link, t: uploaded on} from the INVOICES tab. */
-function invoiceIndex_() {
+function invoiceIndex_(book) {
   const out = {};
-  const sh = book_().getSheetByName(STORE_CFG.INVOICES);
+  const sh = (book || book_()).getSheetByName(STORE_CFG.INVOICES);
   if (!sh) return out;
   const last = lastFilled_(sh, 1);
   if (last < 2) return out;
@@ -1519,18 +1571,19 @@ function storeReceive_(user, req) {
   const items = cleanItems_(req.items);
   const done = [], skipped = [], got = [];
   (() => {   // no app-wide lock: only this line's "received" cell is written
-    const sh = fms_();
+    const sg = isSg_(items), sh = sg ? sgBook_().getSheetByName(CFG.FMS) : fms_();
+    if (sg && !user.isHO) checkUnit_(user, SG.UNIT);
     const rws = items.map(it => it.row), lo = Math.min.apply(null, rws), hi = Math.max.apply(null, rws);
-    const blk = hi - lo < 3000 ? sh.getRange(lo, 1, hi - lo + 1, SCOL.LAST).getValues() : null;   // one read for all lines
+    const blk = !sg && hi - lo < 3000 ? sh.getRange(lo, 1, hi - lo + 1, SCOL.LAST).getValues() : null;   // one read for all lines
     items.forEach(it => {
-      const r = blk ? blk[it.row - lo] : sh.getRange(it.row, 1, 1, SCOL.LAST).getValues()[0];
+      const r = sg ? sgRead_(sh, it.row) : blk ? blk[it.row - lo] : sh.getRange(it.row, 1, 1, SCOL.LAST).getValues()[0];
       if (String(r[COL.ORDER - 1]).trim() !== it.orderNo) return skipped.push({ orderNo: it.orderNo, why: 'Line moved in the sheet. Refresh and try again.' });
       if (!user.isHO) checkUnit_(user, r[COL.UNIT - 1]);   // never another unit's line (HO may receive for any unit)
       if (String(r[COL.APPROVAL - 1]).trim() !== 'Approved') return skipped.push({ orderNo: it.orderNo, why: 'Not approved.' });
       if (!String(r[SCOL.PO - 1]).trim()) return skipped.push({ orderNo: it.orderNo, why: 'No PO yet.' });
       if (r[SCOL.RECEIVED - 1] !== '') return skipped.push({ orderNo: it.orderNo, why: 'Already received (' + r[SCOL.RECEIVED - 1] + ').' });
       if (!(it.qty > 0) || it.qty > 99999) return skipped.push({ orderNo: it.orderNo, why: 'Enter the quantity received (1 to 99999).' });
-      sh.getRange(it.row, SCOL.RECEIVED).setValue(it.qty);
+      sh.getRange(sg ? it.row - SG_ROW : it.row, sg ? SCOL.RECEIVED - 1 : SCOL.RECEIVED).setValue(it.qty);
       done.push(it.orderNo + ' x' + it.qty);
       got.push({ row: it.row, qty: it.qty, unit: String(r[COL.UNIT - 1]).trim() });
     });
@@ -1538,7 +1591,7 @@ function storeReceive_(user, req) {
   })();
   if (got.length) {
     try { got.forEach(g => patchStore_(g.unit, ls => ls.forEach(l => { if (l.row === g.row) l.rcv = g.qty; }))); } catch (e) { console.warn(e); }
-    scheduleRefresh_();
+    if (isSg_(items)) sgChanged_(); else scheduleRefresh_();
   }
   return { received: done.length, skipped: skipped };
 }
@@ -1558,12 +1611,13 @@ function storeInvoice_(user, req) {
   checkFile_(req.file, ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'], STORE_CFG.MAX_FILE, 'Invoice file');
 
   // Check the PO against the sheet itself: every line of it must belong to a unit this person may work on.
-  const sh = fms_();
+  const key = po.toUpperCase();
+  const sg = !!sgPoNos_()[key], book = sg ? sgBook_() : book_(), dx = sg ? 1 : 0;   // their columns after E sit one to the left
+  const sh = sg ? book.getSheetByName(CFG.FMS) : fms_();
   const n = sh.getLastRow() - CFG.FIRST_ROW + 1;
   const units = n > 0 ? sh.getRange(CFG.FIRST_ROW, COL.UNIT, n, 1).getValues() : [];
-  const pos = n > 0 ? sh.getRange(CFG.FIRST_ROW, SCOL.PO, n, 1).getValues() : [];
-  const rcv = n > 0 ? sh.getRange(CFG.FIRST_ROW, SCOL.RECEIVED, n, 1).getValues() : [];
-  const key = po.toUpperCase();
+  const pos = n > 0 ? sh.getRange(CFG.FIRST_ROW, SCOL.PO - dx, n, 1).getValues() : [];
+  const rcv = n > 0 ? sh.getRange(CFG.FIRST_ROW, SCOL.RECEIVED - dx, n, 1).getValues() : [];
   let lines = 0, received = 0, unit = '';
   pos.forEach((p, i) => {
     if (String(p[0]).trim().toUpperCase() !== key) return;
@@ -1573,7 +1627,7 @@ function storeInvoice_(user, req) {
   });
   if (!lines) throw appError_('BAD_REQUEST', 'PO ' + po + ' was not found in FMS.');
   if (!received) throw appError_('BAD_REQUEST', 'Mark the material of PO ' + po + ' as received first.');
-  const inv = book_().getSheetByName(STORE_CFG.INVOICES);
+  const inv = book.getSheetByName(STORE_CFG.INVOICES);
   if (!inv) throw appError_('SETUP', 'Tab ' + STORE_CFG.INVOICES + ' not found.');
   const invLast = lastFilled_(inv, 1);
   if (invLast >= 2 && inv.getRange(2, 1, invLast - 1, 1).getValues().some(r => String(r[0]).trim().toUpperCase() === key)) {
@@ -1589,7 +1643,7 @@ function storeInvoice_(user, req) {
   const today = Utilities.formatDate(new Date(), CFG.TZ, 'yyyy-MM-dd');
   try { patchStore_(unit, (ls, d) => { ls.forEach(l => { if (l.po && l.po.toUpperCase() === key && l.rcv !== '') l.inv = 'done'; }); (d.ivl = d.ivl || {})[po] = { n: invNo, d: dm[0], a: amount, l: link, t: today }; }); } catch (e) { console.warn(e); }
   try { invoiceRepPatch_(po, link, amount, invNo, dm[0]); } catch (e) { console.warn('Invoices report patch: ' + e); }
-  scheduleRefresh_();
+  if (sg) sgChanged_(); else scheduleRefresh_();
   return { uploaded: true, po: po, link: link };
 }
 
@@ -1744,8 +1798,8 @@ function poPending_(v) {
   return Object.assign({}, data, { lines: pack_(data.lines) });
 }
 
-function vendors_() {
-  const sh = book_().getSheetByName(PO_CFG.VENDORS);
+function vendors_(book) {
+  const sh = (book || book_()).getSheetByName(PO_CFG.VENDORS);
   if (!sh || sh.getLastRow() < 2) return { list: [] };
   const seen = {};
   const list = sh.getRange(2, 2, sh.getLastRow() - 1, 3).getValues()
@@ -1757,7 +1811,8 @@ function vendors_() {
 
 /** HO: make one PO for some approved lines of one hotel. */
 function makePO_(user, req) {
-  requireHO_(user);
+  const sg = (req.items || []).length > 0 && isSg_(req.items);   // Singalila makes its own POs, in its own sheet
+  if (!sg) requireHO_(user); else if (!user.isHO) checkUnit_(user, SG.UNIT);
   const items = cleanItems_(req.items).map((it, i) => {
     const src = req.items[i] || {};
     const noRate = src.price === '' || src.price == null;   // rate not known (vegetables etc.): PO is made without it
@@ -1775,7 +1830,7 @@ function makePO_(user, req) {
 
   // vendor: from VENDORS, or a new one added now
   let vendor = null;
-  const vs = vendors_().list;
+  const vs = vendors_(sg ? sgBook_() : null).list;
   if (req.newVendor) {
     const nv = req.newVendor, name = String(nv.name || '').replace(/\s+/g, ' ').trim();
     if (!name || name.length > 80) throw appError_('BAD_REQUEST', 'Enter the new vendor name.');
@@ -1792,9 +1847,9 @@ function makePO_(user, req) {
 
   let result, rows = [];
   withLock_(() => {
-    const sh = fms_();
+    const sh = sg ? sgBook_().getSheetByName(CFG.FMS) : fms_();
     const lines = items.map(it => {
-      const r = sh.getRange(it.row, 1, 1, SCOL.LAST).getValues()[0];
+      const r = sg ? sgRead_(sh, it.row) : sh.getRange(it.row, 1, 1, SCOL.LAST).getValues()[0];
       if (String(r[COL.ORDER - 1]).trim() !== it.orderNo) throw appError_('BAD_REQUEST', it.orderNo + ' moved in the sheet. Refresh and try again.');
       if (String(r[COL.APPROVAL - 1]).trim() !== 'Approved') throw appError_('BAD_REQUEST', it.orderNo + ' is not approved.');
       if (String(r[SCOL.PO - 1]).trim()) throw appError_('BAD_REQUEST', it.orderNo + ' already has PO ' + r[SCOL.PO - 1] + '.');
@@ -1806,7 +1861,7 @@ function makePO_(user, req) {
     });
     const unit = lines[0].unit;
     if (lines.some(l => normU_(l.unit) !== normU_(unit))) throw appError_('BAD_REQUEST', 'All lines of a PO must be for the same hotel.');
-    const pos = book_().getSheetByName(PO_CFG.POS);
+    const pos = (sg ? sgBook_() : book_()).getSheetByName(PO_CFG.POS);
     const posLast = lastFilled_(pos, 1);
     const already = {};
     if (posLast >= 2) pos.getRange(Math.max(2, posLast - 3000), 1, posLast - Math.max(2, posLast - 3000) + 1, 1).getValues().forEach(x => (already[String(x[0]).trim()] = true));
@@ -1814,21 +1869,21 @@ function makePO_(user, req) {
     if (dup) throw appError_('BAD_REQUEST', dup.orderNo + ' is already in a PO.');
 
     const now = new Date();
-    const poNo = (unit.slice(0, 2) + vendor[0].slice(0, 2)) + (lines.length < 10 ? '0' : '') + lines.length +
+    const poNo = ((sg ? 'SL' : unit.slice(0, 2)) + vendor[0].slice(0, 2)) + (lines.length < 10 ? '0' : '') + lines.length +
                  Utilities.formatDate(now, CFG.TZ, 'ddMM-H') + Utilities.formatDate(now, CFG.TZ, 'mm');
     const subtotal = Math.round(lines.reduce((a, l) => a + l.total, 0) * 100) / 100;
       const dRaw = Number(req.discountAmt != null ? req.discountAmt : req.discount) || 0;
   const discountAmt = dRaw > 0 ? Math.min(Math.round(dRaw * 100) / 100, subtotal) : 0;
       const grand = Math.round((subtotal - discountAmt) * 100) / 100;
-    let hotel = hotelInfo_(req.shipTo || unit);
-    if (req.shipPhone !== undefined && req.shipPhone !== null) {
+    let hotel = sg ? SG_HOTEL : hotelInfo_(req.shipTo || unit);
+    if (!sg && req.shipPhone !== undefined && req.shipPhone !== null) {
       const ph = String(req.shipPhone).replace(/[^0-9+\-\/ ,]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
       if (ph && ph !== hotel.phone) { try { saveUnitPhone_(hotel.key, ph, user); } catch (e) { console.warn('Unit phone not saved: ' + e); } }
       if (ph) hotel = Object.assign({}, hotel, { phone: ph });
     }
-    const billToHotel = hotelInfo_(req.billTo || unit);
+    const billToHotel = sg ? SG_HOTEL : hotelInfo_(req.billTo || unit);
     if (vendor[3] === true) {   // new vendor: add it to VENDORS first, so the P.O tab vendor cell (J15, list from VENDORS) accepts it
-      const vsh = book_().getSheetByName(PO_CFG.VENDORS);
+      const vsh = (sg ? sgBook_() : book_()).getSheetByName(PO_CFG.VENDORS);
       vsh.getRange(lastFilled_(vsh, 2) + 1, 1, 1, 4).setValues([[now, vendor[0], vendor[1], vendor[2]]]);
       if (vendor[4]) { const es = vendorEmailTab_(); es.getRange(es.getLastRow() + 1, 1, 1, 4).setValues([[vendor[0], vendor[4], now, user.name]]); }   // VENDOR EMAILS
     }
@@ -1836,14 +1891,15 @@ function makePO_(user, req) {
     const link = poPdf_({ poNo: poNo, date: now, unit: unit, hotel: hotel, billToHotel: billToHotel, vendor: vendor, vendorEmail: vendorEmailOf_(vendor[0]) || vendor[4] || '', days: days, lines: lines, subtotal: subtotal, discountAmt: discountAmt, total: grand, note: note, terms: terms, by: user.name });
 
     const at = posLast + 1;
-    pos.getRange(at, 1, lines.length, 8).setValues(lines.map(l => [l.orderNo, poNo, link, now, vendor[0], days, grand, unit]));
-    try { rateSavePO_(poNo, now, vendor[0], lines); } catch (e) { console.warn('ITEM RATES: ' + e); }   // Check rates history
-    if (terms) lines.forEach(l => sh.getRange(l.row, 15).setValue(terms));   // FMS O: payment terms
+    pos.getRange(at, 1, lines.length, sg ? 7 : 8).setValues(lines.map(l => [l.orderNo, poNo, link, now, vendor[0], days, grand, unit].slice(0, sg ? 7 : 8)));
+    try { if (!sg) rateSavePO_(poNo, now, vendor[0], lines); } catch (e) { console.warn('ITEM RATES: ' + e); }   // Check rates history
+    if (terms) lines.forEach(l => sh.getRange(sg ? l.row - SG_ROW : l.row, sg ? 14 : 15).setValue(terms));   // payment terms (FMS O; theirs N)
     SpreadsheetApp.flush();
     log_(user, 'PO', lines.map(l => l.orderNo).join(', '), poNo + ' | ' + vendor[0] + ' | â¹' + grand + ' | ' + link);
     result = { poNo: poNo, link: link, total: grand, unit: unit, vendor: vendor[0], lines: lines.length };
     rows = lines.map(l => l.row);
   });
+  if (sg) { sgChanged_(); return result; }
   // quick: take the lines out of "Make PO" and show the PO on the hotel's store lines; full re-read in the background
   try {
     const set = {}; rows.forEach(r => (set[r] = true));
@@ -3225,7 +3281,7 @@ function fsTick() { try { fsPublish_(); } catch (e) { console.error('fsTick: ' +
 function fsAfterWrite_(action) {
   const map = { assign: ['ho', 'mine', 'reports', 'dec'], decide: ['ho', 'mine', 'reports', 'dec', 'po'], hoDecide: ['ho', 'mine', 'reports', 'dec', 'po'], storeRaise: ['ho', 'store', 'reports'],
     storeReceive: ['store', 'reports', 'irep'], storeInvoice: ['store', 'reports', 'irep'], makePO: ['po', 'store', 'reports', 'irep', 'vendors', 'vlist'],
-    vendorSave: ['vendors', 'vlist', 'irep'], unitPhoneSave: ['vendors'], poCancel: ['ho', 'store', 'reports', 'irep'], poUncancel: ['ho', 'store', 'reports', 'irep'], editItem: ['ho', 'mine', 'po', 'store'], goodsSave: ['reports'] };
+    vendorSave: ['vendors', 'vlist', 'irep'], unitPhoneSave: ['vendors'], sgDecide: ['store', 'reports'], poCancel: ['ho', 'store', 'reports', 'irep'], poUncancel: ['ho', 'store', 'reports', 'irep'], editItem: ['ho', 'mine', 'po', 'store'], goodsSave: ['reports'] };
   if (!map[action]) return;
   try { fsPublish_(map[action]); } catch (e) { console.error('fsAfterWrite: ' + e); }
 }
