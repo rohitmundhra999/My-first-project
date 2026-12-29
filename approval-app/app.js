@@ -2024,19 +2024,49 @@ async function sgDo(what, btn) {
 $('storeBody').addEventListener('input', (e) => { const k = e.target.dataset.sg; if (k) sgf.v[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; });
 $('storeBody').addEventListener('click', (e) => { const b = e.target.closest('[data-sgdo]'); if (b) sgDo(b.dataset.sgdo, b); });
 
+// Invoice uploaded: every invoice of the unit (last year's too), from the Invoices report, not just the recent store lines
+function unitInvoices() {
+  if (!state.irep) {
+    if (!sv.invLoading) {
+      sv.invLoading = true;
+      api('invoiceReport', {}).then((r) => { state.irep = r; sv.invLoading = false; if ($('sSearch')) renderStore(true); })
+        .catch((e) => { sv.invLoading = false; handleError(e); });
+    }
+    return null;
+  }
+  const k = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  return (state.irep.rows || []).filter((r) => k(r.u) === k(sv.unit));
+}
+function invoicedHtml(all, q) {
+  const rows = unitInvoices();
+  const items = {};
+  all.forEach((l) => { if (l.po) (items[l.po.toUpperCase()] = items[l.po.toUpperCase()] || []).push(l.it + ' (recd ' + l.rcv + ' ' + l.uom + ')'); });
+  const vens = [...new Set((rows || []).map((r) => r.v || 'Vendor not given'))].sort((a, b) => a.localeCompare(b));
+  if (!vens.includes(sv.ven)) sv.ven = '';
+  const hit = (rows || []).filter((r) => (!sv.ven || (r.v || 'Vendor not given') === sv.ven) && (!q || [r.po, r.v, r.inv, ...(items[r.po.toUpperCase()] || [])].join(' ').toLowerCase().includes(q)));
+  const list = hit.slice(0, sv.show).map((r) => `<article class="card">
+      <div class="top"><h3>PO ${esc(r.po)}</h3>${r.amt ? `<span class="amt">${inr(r.amt)}</span>` : ''}</div>
+      <div class="sub"><b>${esc(r.v || 'Vendor not given')}</b>${r.pd ? ' · ' + fmtDate(r.pd) : ''}</div>
+      <div class="sub">Invoice <b>${esc(r.inv || '-')}</b> · dated ${r.idt ? fmtDate(r.idt) : '-'}${r.up ? ' · uploaded ' + fmtDate(r.up) : ''}</div>
+      <div class="items">${esc((items[r.po.toUpperCase()] || []).join(', '))}</div>
+      <div class="filelinks">${fileLinks(r.pl, 'PO', 'PO ' + r.po)}${fileLinks(r.il, 'invoice', 'Invoice ' + r.po)}</div>
+    </article>`).join('');
+  return { rows, vens, count: hit.length, html: !rows ? '<p class="empty">Loading all invoices…</p>' : (hit.length ? list : '<p class="empty">No invoices.</p>')
+    + (hit.length > sv.show ? `<button class="btn sm more" id="sMore">Show more (${hit.length - sv.show} left)</button>` : '') };
+}
+
 function statusHtml() {
   const q = sv.q.trim().toLowerCase();
   const all = (sv.data?.lines || []);
-  // Invoice uploaded: vendor drop-down with only the vendors in that list
-  const invVens = sv.filter === 'invoiced' ? [...new Set(all.filter((l) => statusMatch(l, 'invoiced')).map((l) => l.ven || 'Vendor not given'))].sort((a, b) => a.localeCompare(b)) : [];
-  if (!invVens.includes(sv.ven)) sv.ven = '';
-  const rows = all.filter((l) => statusMatch(l, sv.filter) && (!sv.ven || (l.ven || 'Vendor not given') === sv.ven) && (!q || [l.it, l.o, l.po || '', l.cat, l.ven || ''].join(' ').toLowerCase().includes(q)));
+  const ivr = sv.filter === 'invoiced' ? invoicedHtml(all, q) : null;
+  const rows = all.filter((l) => statusMatch(l, sv.filter) && (!q || [l.it, l.o, l.po || '', l.cat, l.ven || ''].join(' ').toLowerCase().includes(q)));
   const chips = STATUS_FILTERS.map(([k, label]) => {
     const m = all.filter((l) => statusMatch(l, k));
-    const n = k === 'invoiced' ? new Set(m.map((l) => l.po.toUpperCase())).size : m.length;
+    const n = k === 'invoiced' ? (state.irep ? unitInvoices().length : '…') : m.length;
+    if (k === 'invoiced' && !state.irep) unitInvoices();
     return `<button class="chip ${sv.filter === k ? 'on' : ''}" data-sfilter="${k}">${label} ${n}</button>`;
   }).join('');
-  const list = sv.filter === 'po' || sv.filter === 'invoiced' ? poListHtml(rows, sv.filter === 'invoiced') : rows.slice(0, sv.show).map((l) => {
+  const list = ivr ? '' : sv.filter === 'po' ? poListHtml(rows, false) : rows.slice(0, sv.show).map((l) => {
     const [label, cls] = lineStatus(l);
     const qty = l.aq !== '' && l.aq != null && l.s === 'Approved' && Number(l.aq) !== Number(l.q) ? `${esc(l.q)} → ${esc(l.aq)}` : esc(l.q);
     return `<div class="po dec">
@@ -2046,9 +2076,9 @@ function statusHtml() {
     </div>`;
   }).join('');
   return `<input id="sSearch" class="field" type="search" placeholder="Search item, order no or PO" value="${esc(sv.q)}" aria-label="Search" style="width:100%;margin:2px 0 8px;font:inherit;padding:8px;border-radius:9px;border:1px solid var(--border);background:var(--surface);color:var(--ink)">
-    <div class="chips">${chips}${sv.filter === 'invoiced' ? `<select id="sVen" aria-label="Vendor">${['', ...invVens].map((v) => `<option value="${esc(v)}"${v === sv.ven ? ' selected' : ''}>${v ? esc(v) : 'All vendors'}</option>`).join('')}</select>` : ''}</div>
-    ${rows.length ? list : '<p class="empty">No lines.</p>'}
-    ${rows.length > sv.show && sv.filter !== 'po' && sv.filter !== 'invoiced' ? `<button class="btn sm more" id="sMore">Show more (${rows.length - sv.show} left)</button>` : ''}`;
+    <div class="chips">${chips}${sv.filter === 'invoiced' ? `<select id="sVen" aria-label="Vendor">${['', ...ivr.vens].map((v) => `<option value="${esc(v)}"${v === sv.ven ? ' selected' : ''}>${v ? esc(v) : 'All vendors'}</option>`).join('')}</select>` : ''}</div>
+    ${ivr ? ivr.html : rows.length ? list : '<p class="empty">No lines.</p>'}
+    ${!ivr && rows.length > sv.show && sv.filter !== 'po' ? `<button class="btn sm more" id="sMore">Show more (${rows.length - sv.show} left)</button>` : ''}`;
 }
 
 /** Drive "view" link -> direct download link (other links are returned as they are). */
