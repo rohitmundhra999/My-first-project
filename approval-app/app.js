@@ -19,7 +19,7 @@ const state = {
 const STATUSES = ['Approved', 'Rejected', 'On Hold', 'Withdrawn'];
 const stLabel = (x) => (x === 'Approved' ? 'Approved but PO not raised' : x === 'Pending' ? 'Pending: no action yet' : x);
 const REMARK_MAX_WORDS = 10;
-const WRITE_ACTIONS = ['assign', 'decide', 'hoDecide', 'register', 'storeRaise', 'storeReceive', 'storeInvoice', 'makePO', 'unitPhoneSave', 'editItem', 'goodsSave', 'poCancel', 'poUncancel', 'taskSave'];
+const WRITE_ACTIONS = ['assign', 'decide', 'hoDecide', 'register', 'storeRaise', 'storeReceive', 'storeInvoice', 'sgDecide', 'makePO', 'unitPhoneSave', 'editItem', 'goodsSave', 'poCancel', 'poUncancel', 'taskSave'];
 /** Preview that may not change anything (LIVE). In TRIAL the admin can act as the person ("actAs"). */
 const readOnly = () => !!(state.me && state.me.preview && !state.me.actAs);
 
@@ -1807,7 +1807,7 @@ function lineStatus(l) {
   if (l.s === 'On Hold') return ['On hold', 'onhold'];
   if (l.s === 'Withdrawn') return ['Withdrawn', 'waiting'];
   if (l.ap) return ['Waiting for ' + l.ap, 'waiting'];
-  return ['With HO', 'waiting'];
+  return [l.row > 1000000 ? 'Waiting approval' : 'With HO', 'waiting'];
 }
 const STATUS_FILTERS = [
   ['pending', 'Pending approval'], ['invoiced', 'Invoice uploaded'], ['rejected', 'Rejected / hold'],
@@ -1827,11 +1827,15 @@ function renderStore(force) {
   if (!hasStore()) return;
   const busyForm = $('storeBody').contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
   if (!force && sv.view !== 'raise' && (busyForm || (sv.view === 'invoice' && sv.inv))) return;   // background refresh: don't wipe what is being typed
-  document.querySelectorAll('[data-stype]').forEach((b) => b.classList.toggle('on', b.dataset.stype === sv.view));
+  const isSg = sv.unit === 'SINGALILA';   // Singalila approves its own requests and makes its own POs
+  if (!isSg && sv.view.startsWith('sg')) sv.view = 'raise';
+  document.querySelectorAll('[data-stype]').forEach((b) => { b.classList.toggle('on', b.dataset.stype === sv.view); if (b.dataset.stype.startsWith('sg')) b.hidden = !isSg; });
   const loaded = !!sv.data;
   $('cReceive').textContent = loaded ? toReceive().length || '' : '';
   $('cInvoice').textContent = loaded ? toInvoice().length || '' : '';
   $('tabStore').querySelector('.count').textContent = loaded && !hoRaiseOnly() ? (toReceive().length + toInvoice().length) || '' : '';
+  $('cSgA').textContent = loaded && isSg ? sgToApprove().length || '' : '';
+  $('cSgP').textContent = loaded && isSg ? sgToPo().length || '' : '';
   $('storeAsOf').textContent = loaded && sv.view !== 'reports' ? `${sv.unit} · as of ${sv.data.asOf}` : '';
   const body = $('storeBody');
   body.hidden = sv.view === 'reports';
@@ -1845,7 +1849,9 @@ function renderStore(force) {
   }
   sv.formUnit = '';
   if (!loaded) { body.innerHTML = '<p class="empty">Loading… this can take a few seconds.</p>'; return; }
-  if (sv.view === 'receive') body.innerHTML = receiveHtml();
+  if (sv.view === 'sgapprove') body.innerHTML = sgApproveHtml();
+  else if (sv.view === 'sgpo') body.innerHTML = sgPoHtml();
+  else if (sv.view === 'receive') body.innerHTML = receiveHtml();
   else if (sv.view === 'invoice') body.innerHTML = invoiceHtml();
   else body.innerHTML = statusHtml();
 }
@@ -1944,6 +1950,77 @@ function invoiceHtml() {
     </article>`;
   }).join('');
 }
+
+// ---- Singalila only: approve its own requests and make its own POs (written to Singalila's own sheet) ----
+const SG_APPROVERS = ['U.M', 'Prarit Aggarwal', 'Sumit Mitruka', 'Big Boss', 'Sumit Periwal', 'Niharika Mitruka', 'Rohit Mundhra', 'Deepak Bothra'];
+const sgf = { v: {}, vendors: null };
+const sgToApprove = () => (sv.data?.lines || []).filter((l) => l.row > 1000000 && (l.s === '' || l.s === 'On Hold'));
+const sgToPo = () => (sv.data?.lines || []).filter((l) => l.row > 1000000 && l.s === 'Approved' && !l.po);
+const sgVal = (k, d = '') => esc(k in sgf.v ? sgf.v[k] : d);
+const sgOpts = (list, k, first) => ['', ...list].map((o) => `<option value="${esc(o)}"${o === (sgf.v[k] || '') ? ' selected' : ''}>${esc(o || first)}</option>`).join('');
+const sgLine = (l, fields) => `<div class="rline"><label class="lmain"><span><input type="checkbox" data-sg="c${l.row}"${sgf.v['c' + l.row] ? ' checked' : ''}> <span class="item">${esc(l.it)}</span></span>
+  <span class="sub">${esc(l.q)} ${esc(l.uom)} · ${esc(l.cat)} · ${esc(l.at)} · ${esc(l.o)}${l.s === 'On Hold' ? ' · on hold' : ''}</span></label>${fields}</div>`;
+const sgNum = (l, name, k, d) => `<label class="qty">${name} <input type="number" inputmode="decimal" min="0" step="any" data-sg="${k}" value="${sgVal(k, d)}" aria-label="${name} of ${esc(l.it)}"></label>`;
+
+function sgApproveHtml() {
+  const lines = sgToApprove();
+  if (!lines.length) return '<p class="empty">Nothing waiting for approval.</p>';
+  return `<article class="card">${lines.map((l) => sgLine(l, sgNum(l, 'Qty', 'q' + l.row, l.q))).join('')}
+    <label class="field">Approved by<select data-sg="by">${sgOpts(SG_APPROVERS, 'by', 'Choose…')}</select></label>
+    <div class="formfoot storeact"><button class="btn ghost" data-sgdo="Rejected">Reject</button><button class="btn ghost" data-sgdo="On Hold">Hold</button><button class="btn primary" data-sgdo="Approved">Approve ticked</button></div></article>`;
+}
+
+function sgPoHtml() {
+  const lines = sgToPo();
+  if (!lines.length) return '<p class="empty">No approved item is waiting for a PO.</p>';
+  if (!sgf.vendors) {
+    sgf.vendors = [];
+    api('sgVendors', {}).then((r) => { sgf.vendors = r.list; if (sv.view === 'sgpo') renderStore(true); }).catch((e) => { sgf.vendors = null; handleError(e); });
+  }
+  const terms = ['Advance (20%)', 'Advance (50%)', 'Advance (100%)', 'Normal Credit', 'Within 15 days'];
+  return `<article class="card">${lines.map((l) => sgLine(l, sgNum(l, 'Price', 'p' + l.row, '') + sgNum(l, 'Tax %', 't' + l.row, ''))).join('')}
+    <datalist id="sgVendors">${(sgf.vendors || []).map((v) => `<option value="${esc(v[0])}">`).join('')}</datalist>
+    <div class="grid2">
+      <label class="field full">Vendor<input data-sg="ven" list="sgVendors" maxlength="80" value="${sgVal('ven')}" placeholder="Pick, or type a new vendor"></label>
+      <label class="field">Delivery days<input data-sg="days" type="number" min="0" max="365" value="${sgVal('days')}"></label>
+      <label class="field">Payment terms<select data-sg="terms">${sgOpts(terms, 'terms', 'Not given')}</select></label>
+      <label class="field full">Note on PO (optional)<input data-sg="note" maxlength="300" value="${sgVal('note')}"></label>
+    </div>
+    <div class="formfoot storeact"><span></span><button class="btn primary" data-sgdo="po">Make PO for ticked</button></div></article>`;
+}
+
+async function sgDo(what, btn) {
+  if (!noPreview()) return;
+  const lines = (what === 'po' ? sgToPo() : sgToApprove()).filter((l) => sgf.v['c' + l.row]);
+  if (!lines.length) return toast('Tick at least one item.', true);
+  let action = 'sgDecide', payload;
+  if (what === 'po') {
+    const name = String(sgf.v.ven || '').trim(), days = String(sgf.v.days ?? '').trim();
+    if (!name) return toast('Choose the vendor.', true);
+    if (days === '') return toast('Enter the delivery days.', true);
+    const known = (sgf.vendors || []).find((v) => v[0].toLowerCase() === name.toLowerCase());
+    if (!known && !confirm(`"${name}" is a new vendor. Add it and make the PO?`)) return;
+    action = 'makePO';
+    payload = { ...(known ? { vendor: known[0] } : { newVendor: { name } }), days: Number(days), terms: sgf.v.terms || '', note: sgf.v.note || '',
+      items: lines.map((l) => ({ row: l.row, orderNo: l.o, price: sgf.v['p' + l.row] ?? '', tax: sgf.v['t' + l.row] ?? '' })) };
+  } else {
+    if (!sgf.v.by) return toast('Choose who approved.', true);
+    let remark = '';
+    if (what === 'Rejected') { remark = (prompt('Reason for rejection') || '').trim(); if (!remark) return; }
+    payload = { decision: what, approver: sgf.v.by, remark, items: lines.map((l) => ({ row: l.row, orderNo: l.o, qty: sgf.v['q' + l.row] ?? '' })) };
+  }
+  btn.disabled = true;
+  const sid = beginSave();
+  try {
+    const r = await api(action, payload);
+    sgf.v = {};
+    if (what === 'po') sgf.vendors = null;
+    toast(what === 'po' ? `PO ${r.poNo} made.` : `${r.decided} item${r.decided === 1 ? '' : 's'}: ${what}.` + skippedText(r.skipped), !!r.skipped?.length);
+    await loadStore(false, state.gen);
+  } catch (e) { handleError(e); } finally { endSave(sid); btn.disabled = false; renderStore(true); }
+}
+$('storeBody').addEventListener('input', (e) => { const k = e.target.dataset.sg; if (k) sgf.v[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; });
+$('storeBody').addEventListener('click', (e) => { const b = e.target.closest('[data-sgdo]'); if (b) sgDo(b.dataset.sgdo, b); });
 
 function statusHtml() {
   const q = sv.q.trim().toLowerCase();

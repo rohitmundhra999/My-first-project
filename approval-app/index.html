@@ -71,6 +71,8 @@
       <p id="storeNote" class="sub storenote" hidden></p>
       <div class="seg" role="group" aria-label="Store activity">
         <button data-stype="raise" class="on">New request</button>
+        <button data-stype="sgapprove" hidden>Approve <span class="count" id="cSgA"></span></button>
+        <button data-stype="sgpo" hidden>Make PO <span class="count" id="cSgP"></span></button>
         <button data-stype="receive">Not received <span class="count" id="cReceive"></span></button>
         <button data-stype="invoice">Invoice pending <span class="count" id="cInvoice"></span></button>
         <button data-stype="status">My requests</button>
@@ -410,6 +412,6 @@
 </div>
 
 <div id="toast" class="toast" role="status" hidden></div>
-<script type="module" src="app.js?v=20261229c"></script>
+<script type="module" src="app.js?v=20261229d"></script>
 </body>
 </html>
