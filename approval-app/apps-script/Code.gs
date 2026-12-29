@@ -1378,6 +1378,7 @@ function storeList_(user, req) {
 /** Storekeeper: raise a purchase request with one or more lines. */
 function storeRaise_(user, req) {
   const unit = checkUnit_(user, req.unit);
+  if (normU_(unit) === normU_(SG.UNIT)) throw appError_('BAD_REQUEST', 'Singalila requests from the app are not switched on yet. Please use the purchase form for now.');
   const meta = storeMetaData_();
   const lines = Array.isArray(req.lines) ? req.lines : [];
   if (!lines.length) throw appError_('BAD_REQUEST', 'Add at least one item.');
