@@ -88,7 +88,11 @@ function state_() {
 
 function load_(u) {
   const s = state_();
-  const fms = SpreadsheetApp.openById(BOOK).getSheetByName('FMS').getDataRange().getDisplayValues().slice(3).filter(r => r[0]);
+  const sh = SpreadsheetApp.openById(BOOK).getSheetByName('FMS');
+  const ids = sh.getRange(1, 1, sh.getLastRow(), 1).getDisplayValues();
+  let last = ids.length;
+  while (last > 3 && !ids[last - 1][0]) last--;
+  const fms = last > 3 ? sh.getRange(4, 1, last - 3, 32).getDisplayValues().filter(r => r[0]) : [];
   s.purchases = fms.map(r => ({ order: r[0], date: r[1], category: r[3], item: r[4], qty: r[5] + ' ' + r[6], approval: r[9], po: r[17], amount: num_(r[19]), received: r[26], invoice: r[28], vendor: r[31] }));
   s.user = u;
   return s;
