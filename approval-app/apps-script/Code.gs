@@ -705,6 +705,43 @@ function cleanItems_(items) {
 }
 
 function book_() { return SpreadsheetApp.openById(CFG.SHEET_ID); }
+
+// ===== Singalila keeps its own sheet =====
+// It is only READ here, for the reports. Nothing is ever written to it. ON: false takes it out again.
+const SG = { ON: true, ID: '1EyyHdtS5QoK3TJyX0SG_BcNbn_zOIoEyvFKMLB4DSKc', UNIT: 'SINGALILA', START_YEAR: 2024, COLS: 32 };
+let SG_BOOK_ = null, SG_SNAP_ = null;
+function sgBook_() {   // null if switched off or not readable: the other units' reports must still work
+  if (SG.ON && !SG_BOOK_) try { SG_BOOK_ = SpreadsheetApp.openById(SG.ID); } catch (e) { console.error('Singalila sheet: ' + e); }
+  return SG_BOOK_;
+}
+const books_ = () => [book_(), sgBook_()].filter(Boolean);
+/** Singalila FMS lines, moved into the main FMS column layout (it has no ITEM PIC and no APPROVER column). */
+function sgSnap_() {
+  if (SG_SNAP_) return SG_SNAP_;
+  SG_SNAP_ = { rows: [], stamps: [], acted: [] };
+  try {
+  const b = sgBook_(), sh = b && b.getSheetByName(CFG.FMS);
+  const n = sh ? sh.getLastRow() - CFG.FIRST_ROW + 1 : 0;
+  if (n > 0) SG_SNAP_ = {
+    rows: sh.getRange(CFG.FIRST_ROW, 1, n, SG.COLS).getValues().map(r => r.slice(0, 5).concat('', r.slice(5, 10), '', r[10], r.slice(12))),
+    stamps: sh.getRange(CFG.FIRST_ROW, COL.TS, n, 1).getDisplayValues(),
+    acted: sh.getRange(CFG.FIRST_ROW, 9, n, 1).getDisplayValues(),
+  };
+  } catch (e) { console.error('Singalila FMS: ' + e); }
+  return SG_SNAP_;
+}
+/** FMS lines for the reports, one set per sheet; each sheet counts its years from its own first row. */
+function reportSnaps_() {
+  const a = fmsSnap_(), b = sgSnap_();
+  return [{ year: CFG.START_YEAR, sg: false, rows: a.rows, stamps: a.stamps, acted: a.acted },
+          { year: SG.START_YEAR, sg: true, rows: b.rows, stamps: b.stamps, acted: b.acted }];
+}
+/** Singalila's PO numbers (FMS column S there). */
+function sgPoNos_() {
+  const out = {};
+  sgSnap_().rows.forEach(r => { const k = String(r[19]).trim().toUpperCase(); if (k) out[k] = SG.UNIT; });
+  return out;
+}
 function fms_() {
   const sh = book_().getSheetByName(CFG.FMS);
   if (!sh) throw appError_('SETUP', 'Tab FMS not found.');
@@ -875,21 +912,17 @@ function reports_(user, req) {
   if (hit) { const cx = poCancelIndex_(), keep = a => (a || []).filter(p => !cx[String(p.po).trim().toUpperCase()]); if (hit.notReceived && (keep(hit.notReceived).length !== hit.notReceived.length || keep(hit.invoicePending).length !== hit.invoicePending.length)) { hit.notReceived = keep(hit.notReceived); hit.invoicePending = keep(hit.invoicePending); hit.v = ver_([hit.notReceived, hit.invoicePending]); }   // a cancelled PO never shows from an older saved copy
     return hit.v && req && req.v === hit.v ? { same: true, asOf: hit.asOf } : { reports: hit }; }
 
-  const snap = fmsSnap_();
-  const n = snap.n, rows = snap.rows, stamps = snap.stamps;
   const fromKey = REPORT_FROM.y * 10000 + REPORT_FROM.m * 100 + REPORT_FROM.d;
   const pad = v => (v < 10 ? '0' : '') + v;
   const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
 
   const decided = [];
   const remarks = remarksIndex_();
-  const acted = snap.acted;
   const nr = { pos: {}, order: [], excluded: {} };
   const cxPO = poCancelIndex_();   // cancelled POs are left out of both reports
   const ip = { pos: {}, order: [], excluded: {} };
-  let year = CFG.START_YEAR, prevMonth = 1;
 
-  rows.forEach((r, i) => {
+  reportSnaps_().forEach(src => { const stamps = src.stamps, acted = src.acted; let year = src.year, prevMonth = 1; src.rows.forEach((r, i) => {
     const m = String(stamps[i][0]).match(/^(\d{1,2})-(\d{1,2})/);
     if (!m) return;
     const day = +m[1], mon = +m[2];
@@ -908,7 +941,7 @@ function reports_(user, req) {
         it: String(r[COL.ITEM - 1]).trim(), q: r[COL.QTY - 1] === '' ? '' : r[COL.QTY - 1], uom: String(r[COL.UOM - 1]).trim(),
         aq: r[COL.APPR_QTY - 1] === '' ? '' : r[COL.APPR_QTY - 1], s: status,
         by: String(r[COL.APPROVED_BY - 1]).trim() || String(r[COL.APPROVER - 1]).trim(),
-        rm: status === 'Rejected' ? (remarks[orderNo] || '') : '', row: CFG.FIRST_ROW + i,
+        rm: status === 'Rejected' ? (remarks[orderNo] || '') : '', row: src.sg ? 'SG' + (CFG.FIRST_ROW + i) : CFG.FIRST_ROW + i,   // text, so no app save can touch it
       });
     }
 
@@ -945,7 +978,7 @@ function reports_(user, req) {
     po.items++;
     const item = String(r[COL.ITEM - 1]).trim();
     if (item && po.itemNames.length < 8) po.itemNames.push(item);
-  });
+  }); });
 
   const links = poLinks_();   // PO number -> PO PDF link (P.Os tab), so the app can open/download the PO
   const list = t => t.order.filter(k => !t.excluded[k]).map(k => { const p = t.pos[k]; p.link = links[k] || ''; return p; });
@@ -959,7 +992,7 @@ function reports_(user, req) {
   out.v = ver_([out.notReceived, out.invoicePending]);   // changes only when the report itself changes
   cachePutBig_('reports_' + MODE, out, REPORT_CACHE_SECONDS);
   try { invRepPosSync_(); } catch (e) { console.error('PO report sync failed: ' + e); }   // PO report follows the same read
-  const dec = { lines: decided.reverse(), from: out.from, asOf: out.asOf, unitMap: out.unitMap,
+  const dec = { lines: decided.sort((x, y) => x.d.localeCompare(y.d)).reverse(), from: out.from, asOf: out.asOf, unitMap: out.unitMap,
     approvers: activeUsers_().filter(u => u.isApprover).map(u => u.name) };   // everyone who can approve, for the filter
   dec.v = ver_([dec.lines, dec.approvers]);
   cachePutBig_(DEC_CACHE, dec, REPORT_CACHE_SECONDS);
@@ -1318,14 +1351,15 @@ function invoiceIndex_() {
 /** PO number -> link of the PO file (P.Os tab B:C), last few thousand POs. */
 function poLinks_() {
   const out = {};
-  const sh = book_().getSheetByName(STORE_CFG.POS);
-  if (!sh) return out;
-  const last = sh.getLastRow();
-  if (last < 2) return out;
-  const first = Math.max(2, last - 4000 + 1);
-  sh.getRange(first, 2, last - first + 1, 2).getValues().forEach(r => {
-    const k = String(r[0]).trim().toUpperCase();
-    if (k && /^https?:\/\//.test(String(r[1]))) out[k] = String(r[1]).trim();
+  books_().reverse().forEach(book => {   // main sheet read last, so its links always win
+    const sh = book.getSheetByName(STORE_CFG.POS);
+    const last = sh ? sh.getLastRow() : 0;
+    if (last < 2) return;
+    const first = Math.max(2, last - 4000 + 1);
+    sh.getRange(first, 2, last - first + 1, 2).getValues().forEach(r => {
+      const k = String(r[0]).trim().toUpperCase();
+      if (k && /^https?:\/\//.test(String(r[1]))) out[k] = String(r[1]).trim();
+    });
   });
   return out;
 }
@@ -2030,13 +2064,11 @@ function goodsIndex_() {
 
 /** Every PO made since REPORT_FROM (from FMS column T), with its current goods status. */
 function goodsBuild_() {
-  const snap = fmsSnap_();
   const fromKey = REPORT_FROM.y * 10000 + REPORT_FROM.m * 100 + REPORT_FROM.d;
   const pad = v => (v < 10 ? '0' : '') + v;
   const pos = {}, order = [];
-  let year = CFG.START_YEAR, prevMonth = 1;
-  snap.rows.forEach((r, i) => {
-    const m = String(snap.stamps[i][0]).match(/^(\d{1,2})-(\d{1,2})/);
+  reportSnaps_().forEach(src => { let year = src.year, prevMonth = 1; src.rows.forEach((r, i) => {
+    const m = String(src.stamps[i][0]).match(/^(\d{1,2})-(\d{1,2})/);
     if (!m) return;
     const day = +m[1], mon = +m[2];
     if (prevMonth - mon >= 6) year++;
@@ -2058,7 +2090,7 @@ function goodsBuild_() {
     if (String(r[28]).trim().toUpperCase() === 'DONE' || String(r[29]).trim()) p.inv++;
     const item = String(r[COL.ITEM - 1]).trim();
     if (item && p.itemNames.length < 10) p.itemNames.push(item);
-  });
+  }); });
   const links = poLinks_();
   // only POs whose material is not fully received; Central Store vendor left out
   // same POs as the Material not received report, and nothing received yet (Central Store already left out there)
@@ -2603,6 +2635,13 @@ function vendorList_(user) {
     if (seen[k] !== undefined) { const o = list[seen[k]]; ['address', 'phone', 'cycle', 'deals'].forEach(f => { if (!o[f] && v[f]) o[f] = v[f]; }); return; }
     seen[k] = list.length; list.push(v);
   });
+  const sv = sgBook_() && sgBook_().getSheetByName(PO_CFG.VENDORS);
+  if (sv && sv.getLastRow() >= 2) sv.getRange(2, 2, sv.getLastRow() - 1, 5).getValues().forEach(r => {
+    const name = String(r[0]).replace(/\s+/g, ' ').trim(), k = name.toLowerCase();
+    if (!name || seen[k] !== undefined) return;
+    seen[k] = list.length;
+    list.push({ name: name, address: String(r[1]).trim(), phone: String(r[2]).trim(), cycle: String(r[3]).trim(), deals: String(r[4]).trim(), email: em[k] || '' });
+  });
   list.sort((a, b) => a.name.localeCompare(b.name));
   return { list: list };
 }
@@ -2647,7 +2686,8 @@ function invoiceReportBuild_() {
   const b = book_(), fd = v => (v instanceof Date ? Utilities.formatDate(v, CFG.TZ, 'yyyy-MM-dd') : String(v || '').trim());
   const url = v => (/^https?:\/\//.test(String(v)) ? String(v).trim() : '');
   // PO number -> details (P.Os: A order no, B PO no, C link, D date, E vendor, F days, G total, H unit; one row per line)
-  const po = {}, ps = b.getSheetByName(STORE_CFG.POS);
+  const po = {};
+  books_().forEach(book => { const ps = book.getSheetByName(STORE_CFG.POS);
   if (ps && ps.getLastRow() >= 2) {
     const last = ps.getLastRow(), first = 2;   // whole P.Os tab (Invoices report shows every invoice)
     ps.getRange(first, 1, last - first + 1, 8).getValues().forEach(r => {
@@ -2655,9 +2695,9 @@ function invoiceReportBuild_() {
       if (!k) return;
       const p = po[k] || (po[k] = { no: String(r[1]).trim(), l: '', d: '', v: '', t: 0, u: '', n: 0 });
       p.n++; if (!p.l) p.l = url(r[2]); if (!p.d) p.d = fd(r[3]); if (!p.v) p.v = String(r[4]).trim();
-      if (!p.t) p.t = Number(String(r[6]).replace(/[^0-9.]/g, '')) || 0; if (!p.u && !/^#/.test(String(r[7]))) p.u = String(r[7]).trim();
+      if (!p.t) p.t = Number(String(r[6]).replace(/[^0-9.]/g, '')) || 0; if (!p.u && !/^#/.test(String(r[7] || ''))) p.u = String(r[7] || '').trim();
     });
-  }
+  } });
   const pu = poUnits_();   // PO -> unit, only POs of FMS lines dated from REPORT_FROM
   const now = new Date(), fyStart = new Date(now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1, 3, 1);
   const when = v => { if (v instanceof Date) return v; const m = String(v || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null; };
@@ -2673,7 +2713,23 @@ function invoiceReportBuild_() {
         inv: String(r[4]).trim(), idt: fd(r[5]), v: p.v || '', u: pu[k] || p.u || '', pd: p.d || '', pt: p.t || 0, pl: p.l || '', pn: p.n || 0 });
     });
   }
-  const liveRows = rows.slice();   // PO report counts only this sheet's invoices (unchanged)
+  // Singalila's invoices (only those of its own POs), slotted in by upload date
+  const sgNos = sgPoNos_(), sgRows = [], si = sgBook_() && sgBook_().getSheetByName(STORE_CFG.INVOICES);
+  const sgLast = si ? lastFilled_(si, 1) : 0;
+  if (sgLast >= 2) si.getRange(2, 1, sgLast - 1, 6).getValues().forEach(r => {
+    const k = String(r[0]).trim().toUpperCase();
+    if (!sgNos[k]) return;
+    const p = po[k] || {}, up = when(r[2]);
+    sgRows.push({ po: String(r[0]).trim(), il: url(r[1]), up: up ? fd(up) : fd(r[2]), amt: Number(String(r[3]).replace(/[^0-9.]/g, '')) || 0,
+      inv: String(r[4]).trim(), idt: fd(r[5]), v: p.v || '', u: SG.UNIT, pd: p.d || '', pt: p.t || 0, pl: p.l || '', pn: p.n || 0 });
+  });
+  sgRows.sort((x, y) => String(x.up).localeCompare(String(y.up)));   // oldest first, like the sheet
+  let at = 0;
+  const merged = [];
+  rows.forEach(r => { while (at < sgRows.length && String(sgRows[at].up) < String(r.up)) merged.push(sgRows[at++]); merged.push(r); });
+  rows.length = 0;
+  merged.concat(sgRows.slice(at)).forEach(r => rows.push(r));
+  const liveRows = rows.slice();   // PO report counts only the current sheets' invoices
   const seen = {};
   rows.forEach(r => { seen[String(r.po).toUpperCase() + '|' + r.il] = 1; });
   rows.unshift.apply(rows, oldInvoiceRows_(seen));   // last year's invoices go below this sheet's (latest first)
@@ -2692,15 +2748,14 @@ function invoiceReportBuild_() {
 
 /** PO report: every PO (FMS lines from REPORT_FROM, PO type) with its goods and invoice status, newest first. */
 function poAllBuild_(invRows, poTab) {
-  const snap = fmsSnap_(), fromKey = REPORT_FROM.y * 10000 + REPORT_FROM.m * 100 + REPORT_FROM.d;
+  const fromKey = REPORT_FROM.y * 10000 + REPORT_FROM.m * 100 + REPORT_FROM.d;
   const pad = v => (v < 10 ? '0' : '') + v, norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
   const inv = {};
   invRows.forEach(r => { const k = String(r.po).toUpperCase(), x = inv[k] || (inv[k] = { n: 0, a: 0, no: [] }); x.n++; x.a += r.amt || 0; if (r.inv) x.no.push(r.inv); });
   const cxPO = poCancelIndex_();
   const out = {}, order = [];
-  let year = CFG.START_YEAR, prevMonth = 1;
-  snap.rows.forEach((r, i) => {
-    const m = String(snap.stamps[i][0]).match(/^(\d{1,2})-(\d{1,2})/);
+  reportSnaps_().forEach(src => { let year = src.year, prevMonth = 1; src.rows.forEach((r, i) => {
+    const m = String(src.stamps[i][0]).match(/^(\d{1,2})-(\d{1,2})/);
     if (!m) return;
     const day = +m[1], mon = +m[2];
     if (prevMonth - mon >= 6) year++;
@@ -2722,7 +2777,7 @@ function poAllBuild_(invRows, poTab) {
     if (String(r[27]).trim() === '' && String(r[29]).trim() === '') p.nr++;   // same as Material not received: AB received and AD invoice no. both empty
     const ac = String(r[28]).trim().toUpperCase();                            // AC: UPDATE = invoice pending
     if ((ac && ac !== 'UPDATE') || String(r[29]).trim()) p.ok = true;
-  });
+  }); });
   return order.map(k => {
     const p = out[k], iv = inv[k];
     // g: goods (all / part / none received); s: invoice status
@@ -2811,7 +2866,7 @@ function statementCheck_(user, req) {
   const vendor = String(req.vendor || '').replace(/\s+/g, ' ').trim();
   if (!vendor) throw appError_('BAD_REQUEST', 'Pick the vendor first.');
   const onlyUnit = String(req.unit || '').trim();   // a unit picked in the report: check and show only that unit
-  const b = book_(), vk = vendor.toLowerCase();
+  const sgNos = sgPoNos_(), vk = vendor.toLowerCase();
   const fd = v => (v instanceof Date ? Utilities.formatDate(v, CFG.TZ, 'yyyy-MM-dd') : String(v || '').trim());
   const round = x => Math.round(x * 100) / 100;
 
@@ -2822,24 +2877,28 @@ function statementCheck_(user, req) {
   const preUnit = {};
   Object.keys(pre).forEach(p => { const c = pre[p], tot = Object.keys(c).reduce((t, u) => t + c[u], 0), top = Object.keys(c).sort((a, z) => c[z] - c[a])[0]; if (c[top] / tot >= 0.9) preUnit[p] = top; });
   const unitOfPo = (k, h) => { const x = String(pu[k] || '').trim(), y = String(h || '').trim(); return ok(x) ? x : ok(y) ? y : (preUnit[k.slice(0, 2)] || ''); };
-  const pos = {}, ps = b.getSheetByName(STORE_CFG.POS);
+  const pos = {}, ours = [], hasInv = {};
+  if (Object.keys(sgNos).length) unitSet[SG.UNIT] = 1;
+  books_().forEach((b, n) => {
+  const ps = b.getSheetByName(STORE_CFG.POS);
   if (ps && ps.getLastRow() >= 2) ps.getRange(2, 1, ps.getLastRow() - 1, 8).getValues().forEach(r => {
     if (ok(String(r[7] || '').trim())) unitSet[String(r[7]).trim()] = 1;
     if (String(r[4]).replace(/\s+/g, ' ').trim().toLowerCase() !== vk) return;
     const k = String(r[1]).trim().toUpperCase();
-    if (!k) return;
-    const u = unitOfPo(k, r[7]);
+    if (!k || (n && !sgNos[k])) return;
+    const u = n ? SG.UNIT : unitOfPo(k, r[7]);
     const p = pos[k] || (pos[k] = { po: String(r[1]).trim(), d: fd(r[3]), t: 0, u: u, l: /^https?:\/\//.test(String(r[2])) ? String(r[2]).trim() : '' });
     if (!p.t) p.t = Number(String(r[6]).replace(/[^0-9.]/g, '')) || 0;
     if (!p.u) p.u = u;
   });
-  const ours = [], hasInv = {}, is = b.getSheetByName(STORE_CFG.INVOICES);
+  const is = b.getSheetByName(STORE_CFG.INVOICES);
   if (is && is.getLastRow() >= 2) is.getRange(2, 1, lastFilled_(is, 1) - 1, 6).getValues().forEach(r => {
     const k = String(r[0]).trim().toUpperCase();
-    if (!pos[k]) return;
+    if (!pos[k] || (n && !sgNos[k])) return;
     hasInv[k] = true;
     ours.push({ po: pos[k].po, u: pos[k].u, inv: String(r[4]).trim(), d: fd(r[5]) || fd(r[2]), amt: Number(String(r[3]).replace(/[^0-9.]/g, '')) || 0,
       il: /^https?:\/\//.test(String(r[1])) ? String(r[1]).trim() : '', pl: pos[k].l });
+  });
   });
   const unitNames = Object.keys(unitSet).sort();
   // unit name written on the statement -> our unit name
