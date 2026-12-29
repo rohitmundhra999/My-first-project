@@ -1347,6 +1347,8 @@ function storeMetaData_(fresh) {
     const byCount = m => Object.keys(m).sort((a, b) => m[b] - m[a]);
     out.units = Object.keys(units).filter(u => units[u] >= 3).sort();
     out.categories = byCount(cats).filter(c => cats[c] >= 3);
+  // New hotel: offer exactly what the request form accepts
+  try { out.categories = FormApp.openByUrl(sgBook_().getSheetByName(FORMDATA.TAB).getFormUrl()).getItems()[1].asMultipleChoiceItem().getChoices().map(c => c.getValue()); } catch (e) { console.warn('Form categories: ' + e); }
     out.uoms = byCount(uoms).filter(u => uoms[u] >= 3).slice(0, 25);
   }
   Object.keys(out.items).forEach(u => cachePutBig_(STORE_CFG.META + '_items_' + normU_(u), out.items[u], 21600));
