@@ -224,9 +224,11 @@ function startApp(withMe) {
   }, 2500);
 }
 
+// Same store rights, different job title
+const designation = (u) => (u.email === 'accounts.singalila@summithotels.in' ? 'Accountant' : 'Storekeeper');
 const roleLabel = (u) => {
   const base = u.isHO && u.isApprover ? 'HO in-charge & approver' : u.isHO ? 'HO in-charge' : u.isApprover ? 'Approver' : '';
-  const sk = u.isStore ? 'Storekeeper · ' + (u.units || []).join(', ') : '';
+  const sk = u.isStore ? designation(u) + ' · ' + (u.units || []).join(', ') : '';
   return [base, sk].filter(Boolean).join(' · ') || (u.isViewer ? 'View only' : 'Reports only');
 };
 const hasStore = () => !!(state.me && state.me.storeUnits && state.me.storeUnits.length);
@@ -1723,8 +1725,8 @@ function setupStoreUnits() {
   $('storeUnit').value = sv.unit;
   const note = $('storeNote');
   if (state.me.storeAll) { note.hidden = false; note.textContent = 'Trial: as admin you can work for every unit. A storekeeper will only see the unit(s) set against their email in APP USERS.'; }
-  else if (state.me.actAs) { note.hidden = false; note.textContent = 'Trial: you are acting as this storekeeper. What you submit is saved as them (the log also shows you).'; }
-  else if (state.me.preview) { note.hidden = false; note.textContent = 'Preview of this storekeeper\'s screens. Nothing can be submitted while previewing.'; }
+  else if (state.me.actAs) { note.hidden = false; note.textContent = 'Trial: you are acting as this ' + designation(state.me.user).toLowerCase() + '. What you submit is saved as them (the log also shows you).'; }
+  else if (state.me.preview) { note.hidden = false; note.textContent = 'Preview of this ' + designation(state.me.user).toLowerCase() + '\'s screens. Nothing can be submitted while previewing.'; }
   else note.hidden = true;
 }
 
