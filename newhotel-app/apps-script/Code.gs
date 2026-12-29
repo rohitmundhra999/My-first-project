@@ -716,7 +716,8 @@ function sgBook_() {   // null if switched off or not readable: the other units'
   return SG_BOOK_;
 }
 const books_ = () => [book_()];
-const sgMap_ = r => r.slice(0, 5).concat('', r.slice(5, 10), '', r[10], r.slice(12));   // their row -> main column layout
+// The hotel sheet has no CC APPROVAL column (L) and has an extra UPLOAD P.O column (S): first line it up with Singalila's layout.
+const sgMap_ = h => { const r = h.slice(0, 11).concat('', h.slice(11, 18), h.slice(19)); return r.slice(0, 5).concat('', r.slice(5, 10), '', r[10], r.slice(12)); };
 const SG_ROW = 1000000;                                   // app row number of a Singalila line = SG_ROW + its FMS row
 const isSg_ = items => items.every(it => it.row > SG_ROW);
 const sgRead_ = (sh, row) => sgMap_(sh.getRange(row - SG_ROW, 1, 1, SG.COLS).getValues()[0]);
@@ -785,7 +786,7 @@ function sgDecide_(user, req) {
       if (decision === 'Approved' && !(qty > 0)) return skip('Enter a quantity above 0.');
       const row = it.row - SG_ROW;
       sh.getRange(row, 9, 1, 3).setValues([[new Date(), decision, by]]);   // I actual, J approval, K approved by
-      if (qty > 0) sh.getRange(row, 13).setValue(qty);                     // M quantity
+      if (qty > 0) sh.getRange(row, 12).setValue(qty);                     // L quantity
       done.push(it.orderNo + (qty > 0 ? ' x' + qty : ''));
     });
     if (done.length) log_(user, decision.toUpperCase(), done.join(', '), 'Singalila, approved by ' + by + (remark ? ': ' + remark : ''));
@@ -1619,7 +1620,7 @@ function storeInvoice_(user, req) {
   const sh = sg ? book.getSheetByName(CFG.FMS) : fms_();
   const n = sh.getLastRow() - CFG.FIRST_ROW + 1;
   const units = n > 0 ? sh.getRange(CFG.FIRST_ROW, COL.UNIT, n, 1).getValues() : [];
-  const pos = n > 0 ? sh.getRange(CFG.FIRST_ROW, SCOL.PO - dx, n, 1).getValues() : [];
+  const pos = n > 0 ? sh.getRange(CFG.FIRST_ROW, SCOL.PO - 2 * dx, n, 1).getValues() : [];
   const rcv = n > 0 ? sh.getRange(CFG.FIRST_ROW, SCOL.RECEIVED - dx, n, 1).getValues() : [];
   let lines = 0, received = 0, unit = '';
   pos.forEach((p, i) => {
@@ -1896,7 +1897,7 @@ function makePO_(user, req) {
     const at = posLast + 1;
     pos.getRange(at, 1, lines.length, sg ? 7 : 8).setValues(lines.map(l => [l.orderNo, poNo, link, now, vendor[0], days, grand, unit].slice(0, sg ? 7 : 8)));
     try { if (!sg) rateSavePO_(poNo, now, vendor[0], lines); } catch (e) { console.warn('ITEM RATES: ' + e); }   // Check rates history
-    if (terms) lines.forEach(l => sh.getRange(sg ? l.row - SG_ROW : l.row, sg ? 14 : 15).setValue(terms));   // payment terms (FMS O; theirs N)
+    if (terms) lines.forEach(l => sh.getRange(sg ? l.row - SG_ROW : l.row, sg ? 13 : 15).setValue(terms));   // payment terms (hotel sheet M)
     SpreadsheetApp.flush();
     log_(user, 'PO', lines.map(l => l.orderNo).join(', '), poNo + ' | ' + vendor[0] + ' | â¹' + grand + ' | ' + link);
     result = { poNo: poNo, link: link, total: grand, unit: unit, vendor: vendor[0], lines: lines.length };
@@ -2797,7 +2798,7 @@ function invoiceReportBuild_() {
     const last = ps.getLastRow(), first = 2;   // whole P.Os tab (Invoices report shows every invoice)
     ps.getRange(first, 1, last - first + 1, 8).getValues().forEach(r => {
       const k = String(r[1]).trim().toUpperCase();
-      if (!k || (n && !sgNos[k])) return;   // Singalila's tab also holds old copies of other units' POs
+      if (!k || !sgNos[k]) return;   // Singalila's tab also holds old copies of other units' POs
       const p = po[k] || (po[k] = { no: String(r[1]).trim(), l: '', d: '', v: '', t: 0, u: '', n: 0 });
       p.n++; if (!p.l) p.l = url(r[2]); if (!p.d) p.d = fd(r[3]); if (!p.v) p.v = String(r[4]).trim();
       if (!p.t) p.t = Number(String(r[6]).replace(/[^0-9.]/g, '')) || 0; if (!p.u && !/^#/.test(String(r[7] || ''))) p.u = String(r[7] || '').trim();
@@ -2811,7 +2812,7 @@ function invoiceReportBuild_() {
     const last = lastFilled_(is, 1), first = 2;   // whole INVOICES tab, from the day the sheet started
     if (last >= 2) is.getRange(first, 1, last - first + 1, 6).getValues().forEach(r => {
       const k = String(r[0]).trim().toUpperCase();
-      if (!k) return;
+      if (!k || !sgNos[k]) return;
       // no date rule here: the Invoices report lists every invoice ever uploaded (other reports keep the 1 April 2026 rule)
       const p = po[k] || {};
       rows.push({ po: String(r[0]).trim(), il: url(r[1]), up: fd(r[2]), amt: Number(String(r[3]).replace(/[^0-9.]/g, '')) || 0,
@@ -2943,25 +2944,7 @@ function invoiceRepPatch_(po, link, amount, invNo, invDate) {
 }
 
 /** PO number -> unit, from FMS (unit column and PO column). */
-function poUnits_() {
-  const sh = fms_(), n = sh.getLastRow() - CFG.FIRST_ROW + 1, out = {};
-  if (n < 1) return out;
-  const u = sh.getRange(CFG.FIRST_ROW, COL.UNIT, n, 1).getValues(), p = sh.getRange(CFG.FIRST_ROW, SCOL.PO, n, 1).getValues();
-  const st = sh.getRange(CFG.FIRST_ROW, COL.TS, n, 1).getDisplayValues();   // dd-mm(hh:mm), as the other reports read it
-  const fromKey = REPORT_FROM.y * 10000 + REPORT_FROM.m * 100 + REPORT_FROM.d;
-  let year = CFG.START_YEAR, prevMonth = 1;
-  p.forEach((x, i) => {
-    const m = String(st[i][0]).match(/^(\d{1,2})-(\d{1,2})/);
-    if (!m) return;
-    const day = +m[1], mon = +m[2];
-    if (prevMonth - mon >= 6) year++;   // a new year started (same as reports_)
-    prevMonth = mon;
-    if (year * 10000 + mon * 100 + day < fromKey) return;
-    const k = String(x[0]).trim().toUpperCase();
-    if (k && !out[k]) out[k] = String(u[i][0]).trim();
-  });
-  return out;
-}
+function poUnits_() { return sgPoNos_(); }
 
 // ======================= HO: check a vendor statement against our invoices (AI reads the statement) =======================
 // Lines are matched by invoice number (written a little differently is fine) and amount. A bill on the statement that
@@ -2990,8 +2973,8 @@ function statementCheck_(user, req) {
     if (ok(String(r[7] || '').trim())) unitSet[String(r[7]).trim()] = 1;
     if (String(r[4]).replace(/\s+/g, ' ').trim().toLowerCase() !== vk) return;
     const k = String(r[1]).trim().toUpperCase();
-    if (!k || (n && !sgNos[k])) return;
-    const u = n ? SG.UNIT : unitOfPo(k, r[7]);
+    if (!k || !sgNos[k]) return;
+    const u = SG.UNIT;
     const p = pos[k] || (pos[k] = { po: String(r[1]).trim(), d: fd(r[3]), t: 0, u: u, l: /^https?:\/\//.test(String(r[2])) ? String(r[2]).trim() : '' });
     if (!p.t) p.t = Number(String(r[6]).replace(/[^0-9.]/g, '')) || 0;
     if (!p.u) p.u = u;
@@ -3399,16 +3382,7 @@ function oldInvoiceRows_(seen) {
 }
 
 /** PO -> unit for every PO in this sheet's FMS (C unit, T PO) and the old sheets' FMS, no date rule. */
-function poUnitsAll_() {
-  const out = {}, sh = fms_(), n = sh.getLastRow() - 1;
-  if (n > 0) {
-    const u = sh.getRange(2, COL.UNIT, n, 1).getValues(), p = sh.getRange(2, SCOL.PO, n, 1).getValues();
-    p.forEach((x, i) => { const k = String(x[0]).trim().toUpperCase(), un = String(u[i][0]).trim(); if (k && un && !out[k]) out[k] = un; });
-  }
-  const old = oldSheetsData_().units;
-  Object.keys(old).forEach(k => { if (!out[k]) out[k] = old[k]; });
-  return out;
-}
+function poUnitsAll_() { return sgPoNos_(); }
 
 // ======================= PO cancellation =======================
 // HO (or the admin) can cancel a whole PO after it was made (wrong PO, vendor cannot supply...). Nothing in FMS changes:
@@ -3466,9 +3440,7 @@ function poCancel_(user, req) {
   let result;
   withLock_(() => {
     if (poCancelIndex_(true)[key]) throw appError_('BAD_REQUEST', 'PO ' + po + ' is already cancelled.');
-    const sh = fms_();
-    const n = Math.max(0, sh.getLastRow() - CFG.FIRST_ROW + 1);
-    const rows = n ? sh.getRange(CFG.FIRST_ROW, 1, n, 33).getValues() : [];
+    const rows = sgSnap_().rows;   // lined up to the report columns (see sgMap_)
     const mine = rows.filter(r => String(r[19]).trim().toUpperCase() === key);   // T: PO number
     if (!mine.length) throw appError_('BAD_REQUEST', 'PO ' + po + ' was not found in the sheet.');
     if (mine.some(r => String(r[27]).trim() !== '')) throw appError_('BAD_REQUEST', 'Material of PO ' + po + ' is already received, so it cannot be cancelled.');   // AB
