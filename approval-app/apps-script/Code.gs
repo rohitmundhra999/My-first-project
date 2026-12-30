@@ -67,7 +67,7 @@ function doPost(e) {
     const handlers = { me: me_, hoList: hoList_, assign: assign_, myList: myList_, decide: decide_, hoDecide: hoDecide_, register: register_,
       reports: (u, r) => scopeReports_(u, reports_(u, r)), decisions: (u, r) => scopeReports_(u, decisions_(u, r)), testPush: testPush_,
       sgDecide: sgDecide_, sgVendors: sgVendors_, storeMeta: storeMeta_, storeList: storeList_, storeRaise: storeRaise_, storeReceive: storeReceive_, storeInvoice: storeInvoice_,
-      invoiceRead: invoiceRead_, sync: sync_, makePO: makePO_, editItem: editItem_, goodsList: goodsList_, goodsSave: goodsSave_, fileData: fileData_, poCancel: poCancel_, poUncancel: poUncancel_, readInvoice: readInvoice_, reqRead: reqRead_, hoReceiveList: hoReceiveList_, rateList: rateList_, rateCompare: rateCompare_, vendorList: vendorList_, vendorSave: vendorSave_, unitPhoneSave: unitPhoneSave_, invoiceReport: invoiceReport_, statementCheck: statementCheck_, taskList: taskList_, taskSave: taskSave_, taskRead: taskRead_, fsToken: fsTokenAction_ };
+      invoiceRead: invoiceRead_, sync: sync_, makePO: makePO_, editItem: editItem_, goodsList: goodsList_, goodsSave: goodsSave_, fileData: fileData_, poCancel: poCancel_, poUncancel: poUncancel_, readInvoice: readInvoice_, reqRead: reqRead_, hoReceiveList: hoReceiveList_, rateList: rateList_, rateCompare: rateCompare_, vendorList: vendorList_, vendorSave: vendorSave_, unitPhoneSave: unitPhoneSave_, invoiceReport: invoiceReport_, statementCheck: statementCheck_, taskList: taskList_, taskSave: taskSave_, taskRead: taskRead_, fsToken: fsTokenAction_, usage: usage_ };
     const fn = handlers[req.action];
     if (!fn) throw appError_('BAD_REQUEST', 'Unknown action.');
     const user = previewUser_(realUser, req);
@@ -3678,4 +3678,72 @@ function taskRead_(user, req, realUser) {
     ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite'].concat(AI_CFG.MODELS));   // fast models first: the person is waiting
   const heard = String(out.heard || '').trim();
   return { heard: heard, found: heard ? out.tasks || [] : [] };
+}
+
+// ======================= APP USAGE: who opened the app and checked invoices =======================
+const USAGE_TAB = 'APP USAGE';
+const USAGE_TO = 'rohit@summithotels.in';
+
+function usageSheet_() {
+  const b = book_();
+  let sh = b.getSheetByName(USAGE_TAB);
+  if (!sh) {
+    sh = b.insertSheet(USAGE_TAB);
+    sh.getRange(1, 1, 1, 4).setValues([['Time', 'Email', 'Event', 'Unit']]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+    const p = sh.protect().setDescription('Only the owner can edit (app writes here)');
+    p.getEditors().forEach(e => { if (e.getEmail() !== Session.getEffectiveUser().getEmail()) p.removeEditor(e); });
+    if (p.canDomainEdit()) p.setDomainEdit(false);
+  }
+  return sh;
+}
+
+function usage_(user, req) {
+  if (user.previewBy) return {};   // admin looking as someone else is not that person's use
+  const ev = String((req && req.ev) || '');
+  if (['open', 'invoices', 'download'].indexOf(ev) === -1) return {};
+  usageSheet_().appendRow([new Date(), user.email, ev, String(req.unit || '').replace(/^[=+@-]+/, '').slice(0, 60)]);
+  return {};
+}
+
+/** Monday mail. People = Script property USAGE_EMAILS (the APGL list) if set, else every view-only user of the app. */
+function usageReport() {
+  const sh = usageSheet_(), n = sh.getLastRow() - 1;
+  const rows = n > 0 ? sh.getRange(2, 1, n, 4).getValues() : [];
+  const now = new Date(), since = now.getTime() - 7 * 86400000;
+  const fmt = d => Utilities.formatDate(d, 'Asia/Kolkata', 'dd MMM yyyy');
+  const users = activeUsers_(true);
+  const listed = prop_('USAGE_EMAILS', '').toLowerCase().split(/[\s,;]+/).filter(Boolean);
+  const emails = listed.length ? listed : users.filter(u => u.isViewer).map(u => u.email);
+  const list = emails.map(email => {
+    const u = users.find(x => x.email === email);
+    const all = rows.filter(r => String(r[1]).toLowerCase() === email);
+    const week = all.filter(r => new Date(r[0]).getTime() >= since);
+    const last = all.length ? fmt(new Date(all[all.length - 1][0])) : 'Never';
+    const units = [...new Set(week.filter(r => r[2] !== 'open').map(r => String(r[3]) || 'All units'))].join(', ');
+    const viewed = week.some(r => r[2] === 'invoices'), got = week.some(r => r[2] === 'download');
+    const status = !u ? 'NO APP ACCESS' : got ? 'DONE' : viewed ? 'Viewed, not downloaded' : week.length ? 'Opened only' : 'NOT OPENED';
+    return { name: u ? u.name : email, email: email, last: last, viewed: viewed ? 'Yes' : 'No', units: units || '-', got: got ? 'Yes' : 'No', status: status };
+  });
+  const rank = { 'NO APP ACCESS': 0, 'NOT OPENED': 1, 'Opened only': 2, 'Viewed, not downloaded': 3, 'DONE': 4 };
+  list.sort((a, b) => rank[a.status] - rank[b.status] || a.name.localeCompare(b.name));
+  const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const cell = (t, tag) => '<' + tag + ' style="border:1px solid #999;padding:4px 8px;text-align:left">' + esc(t) + '</' + tag + '>';
+  const head = ['Name', 'Email', 'Last opened', 'Invoices report viewed', 'Unit checked', 'Downloaded', 'Status'];
+  const table = '<table style="border-collapse:collapse;font-size:13px"><tr>' + head.map(h => cell(h, 'th')).join('') + '</tr>'
+    + list.map(x => '<tr>' + [x.name, x.email, x.last, x.viewed, x.units, x.got, x.status].map(v => cell(v, 'td')).join('') + '</tr>').join('') + '</table>';
+  const done = list.filter(x => x.status === 'DONE').length;
+  const subject = 'App usage report: ' + done + ' of ' + list.length + ' checked invoices (' + fmt(new Date(since)) + ' to ' + fmt(now) + ')';
+  MailApp.sendEmail({ to: USAGE_TO, subject: subject,
+    body: subject + '\n\n' + list.map(x => x.name + ' <' + x.email + '>: ' + x.status).join('\n'),
+    htmlBody: '<p>' + esc(subject) + '</p>' + table + '<p>DONE = downloaded the Invoices report in the last 7 days. It does not prove the invoices are booked in accounts. Tracking started on 30 Dec 2026.</p>' });
+  return subject;
+}
+
+/** Run once: Monday 9 AM trigger, then sends one report now. */
+function installUsageReport() {
+  usageSheet_();
+  ScriptApp.getProjectTriggers().forEach(t => { if (t.getHandlerFunction() === 'usageReport') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('usageReport').timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(9).nearMinute(0).inTimezone('Asia/Kolkata').create();
+  console.log(usageReport());
 }
