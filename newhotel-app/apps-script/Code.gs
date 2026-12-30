@@ -3663,7 +3663,7 @@ function taskRead_(user, req, realUser) {
 // ======================= New hotel: work orders and part payments =======================
 // Writes only to its own "NH ..." tabs; the Google Form payment sheet is read only.
 const PAY_BOOK = '1bYjrtvffyJ5jNn7-aj5n4s6EAj850YyI2H3ieFUHoQ0';
-const NH_USERS = [['Rohit Mundhra', 'rohit@summithotels.in', 'ADMIN STOREKEEPER', true, true],
+const NH_USERS = [['Rohit Mundhra', 'rohit@summithotels.in', 'ADMIN HO APPROVER STOREKEEPER', true, true],
   ['Manish Singh', 'manish.singh@summithotels.in', 'STOREKEEPER', true, false],
   ['Avijit Bhadury', 'avijit.bhadury@summithotels.in', 'STOREKEEPER', false, true]];
 function nhWho_(user) {
