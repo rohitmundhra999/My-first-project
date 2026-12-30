@@ -30,7 +30,10 @@ function nh_card(w) {
   const asked = id => nh_all().filter(p => p.bill === id && nh_live(p));
   return `<div class="card"><b>${nh_esc(w.vendor)}</b> · ${nh_esc(w.type)}<br>${nh_esc(w.no)} ${nh_esc(w.date)} ${nh_link(w.file, 'View work order')}<br>${nh_esc(w.desc)}
     <p>${w.po ? `PO ${nh_esc(w.po)} ${nh_link(w.poFile, 'View PO')}` : S.user.raise ? `<button onclick="nh_woForm('${w.id}')">Edit</button> <button onclick="nh_act('nhMakePO',{id:'${w.id}'})">Make PO</button>` : 'PO not made'}</p>
-    ${nh_table(['Order value', 'Billed', 'Advance adjusted', 'Retention', 'Paid', 'Balance'], [[w.value, nh_sum(bills, 'amount'), nh_sum(bills, 'advAdj'), nh_sum(bills, 'retention'), paid, w.value - paid]])}
+    ${nh_table(['Total', 'Paid', 'Balance'], [[w.value, paid, w.value - paid]])}
+    ${S.user.raise ? `<p><button onclick="nh_billForm('${w.id}')">Add bill</button> <button onclick="nh_payForm('', '${w.id}')">Pay</button></p>` : ''}
+    <details><summary><b>View details</b></summary>
+    ${nh_table(['Billed', 'Advance adjusted', 'Retention'], [[nh_sum(bills, 'amount'), nh_sum(bills, 'advAdj'), nh_sum(bills, 'retention')]])}
     ${nh_schedule(w.stages, w.items, w.value, w.adv, w.ret, nh_n(w.layout.rec))}
     ${nh_layout(w.layout, w.items, w.value)}
     <p>Payment stages</p>${nh_table(['Stage', 'Amount', 'Billed', 'Requested', 'Balance'], w.stages.map(s => [nh_esc(s.name), s.amount, nh_sum(bills.filter(b => b.stage === s.name), 'amount'), nh_used(w.id, s.name), s.amount - nh_used(w.id, s.name)]))}
@@ -39,7 +42,7 @@ function nh_card(w) {
       return [`${nh_esc(b.no)} ${nh_esc(b.date)} ${nh_link(b.file, 'View')}`, nh_esc(b.stage), b.amount, b.net,
         p.map(x => `${nh_rs(x.amount)} ${nh_esc(x.status)}`).join('<br>') + (left > 0.5 && S.user.raise ? ` <button onclick="nh_payForm('${b.id}')">Request ${nh_rs(left)}</button>` : '')];
     })) : '<p class="sub">No bills yet.</p>'}
-    ${S.user.raise ? `<p><button onclick="nh_billForm('${w.id}')">+ Upload running bill</button></p>` : ''}</div>`;
+    </details></div>`;
 }
 function nh_billForm(id) {
   const w = S.wos.find(x => x.id === id);
@@ -99,16 +102,17 @@ const nh_all = () => S.pays.concat(S.form);
 const nh_used = (wo, stage) => nh_all().filter(p => p.wo === wo && nh_live(p) && (stage === undefined || p.stage === stage)).reduce((t, p) => t + p.amount, 0);
 const nh_paid = wo => nh_all().filter(p => p.wo === wo && /^PAID$/i.test(p.status)).reduce((t, p) => t + p.amount, 0);
 const nh_woName = id => { const w = S.wos.find(x => x.id === id); return w ? `${w.vendor} – ${w.no || w.type}` : ''; };
-const nh_stageOptions = () => S.wos.flatMap(w => w.stages.map(s => `<option value="${nh_esc(w.id)}|${nh_esc(s.name)}">${nh_esc(w.vendor)} – ${nh_esc(w.no || w.type)} – ${nh_esc(s.name)} (balance ${nh_rs(s.amount - nh_used(w.id, s.name))})</option>`)).join('');
+const nh_stageOptions = woId => S.wos.filter(w => !woId || w.id === woId).flatMap(w => w.stages.map(s => `<option value="${nh_esc(w.id)}|${nh_esc(s.name)}">${nh_esc(w.vendor)} – ${nh_esc(w.no || w.type)} – ${nh_esc(s.name)} (balance ${nh_rs(s.amount - nh_used(w.id, s.name))})</option>`)).join('');
 
 const NH_VIEWS = {
   'Work orders': () => (S.user.raise ? '<button onclick="nh_woForm()">+ Add work order</button><div id="form"></div>' : '') +
     (S.wos.map(nh_card).join('') || '<p>No work orders yet.</p>'),
 
-  Payments: () => (S.user.raise ? '<button onclick="nh_payForm()">+ Payment request</button><div id="form"></div>' : '') + '<h3>Requests raised in the app</h3>' +
-    (S.pays.slice().reverse().map(p => `<div class="card"><b>${nh_rs(p.amount)}</b> · ${nh_esc(p.status)}<br>${nh_esc(nh_woName(p.wo))} · ${nh_esc(p.stage)}<br>
-      Pay to: ${nh_esc(p.payee)} · A/c ${nh_esc(p.account)} · ${nh_esc(p.ifsc)}<br>${nh_esc(p.desc)} ${nh_link(p.doc, 'View document')}<br><small>${nh_esc(p.at)} by ${nh_esc(p.by)}${p.decidedBy ? ` · ${nh_esc(p.decidedOn)} ${nh_esc(p.decidedBy)}` : ''} ${nh_esc(p.remark)} ${nh_esc(p.ref)}</small>
+  Payments: () => (S.user.raise ? '<button onclick="nh_payForm()">+ Payment request</button> <button onclick="nh_oldForm()">Already paid</button><div id="form"></div>' : '') + nh_noPO() + '<h3>Payments in the app</h3>' +
+    (S.pays.slice().reverse().map(p => `<div class="card"><b>${nh_rs(p.amount)}</b> · ${nh_esc(p.status)}${p.id.startsWith('OP-') ? ' · Already paid on ' + nh_esc(p.paidOn) : ''}<br>${nh_esc(nh_woName(p.wo) || 'No work order')} · ${nh_esc(p.stage)}<br>
+      Pay to: ${nh_esc(p.payee)} · A/c ${nh_esc(p.account)} · ${nh_esc(p.ifsc)}<br>${nh_esc(p.desc)} ${nh_link(p.doc, 'View document')} ${nh_link(p.billFile, 'View bill')}<br><small>${nh_esc(p.at)} by ${nh_esc(p.by)}${p.decidedBy ? ` · ${nh_esc(p.decidedOn)} ${nh_esc(p.decidedBy)}` : ''} ${nh_esc(p.remark)} ${nh_esc(p.ref)}</small>
       ${p.status === 'PENDING' && S.user.approve ? `<div><button onclick="nh_decide('${nh_esc(p.id)}',true)">Approve</button> <button onclick="nh_decide('${nh_esc(p.id)}',false)">Reject</button></div>` : ''}
+      ${p.status === 'TO VERIFY' && S.user.email === 'rohit@summithotels.in' ? `<div><button onclick="nh_decide('${nh_esc(p.id)}',true,'Verify this old payment?')">Verify</button> <button onclick="nh_decide('${nh_esc(p.id)}',false)">Reject</button></div>` : ''}
       ${p.status === 'APPROVED' && S.user.raise ? `<div><button onclick="nh_markPaid('${nh_esc(p.id)}')">Mark paid</button></div>` : ''}</div>`).join('') || '<p>No requests yet.</p>') +
     '<h3>Google Form payments</h3>' + (S.form.slice().reverse().map((f, i) => `<div class="card"><b>${nh_rs(f.amount)}</b> · ${nh_esc(f.status)}<br>${nh_esc(f.payee)}<br>${nh_esc(f.desc)} ${nh_link(f.doc, 'View document')}<br><small>${nh_esc(f.key)} · ${nh_esc(f.ref)}</small><br>
       ${f.wo ? `Linked: ${nh_esc(nh_woName(f.wo))} · ${nh_esc(f.stage)}` : S.user.raise && S.wos.length ? `<select id="l${i}">${nh_stageOptions()}</select> <button onclick="nh_linkForm(${S.form.length - 1 - i},'l${i}')">Link to work order</button>` : 'Not linked to a work order'}</div>`).join('') || '<p>None.</p>')
@@ -172,16 +176,17 @@ function nh_fill(w) {
   document.getElementById('rec').value = nh_lay.rec || '';
   nh_preview();
   nh_sched();
+  nh_summary();
 }
 const nh_sched = () => document.getElementById('sched').innerHTML = nh_schedule(nh_formData().stages, nh_items, nh_n(nh_val('value')), nh_n(nh_val('adv')), nh_n(nh_val('ret')), nh_n(nh_lay.rec));
 const nh_preview = () => document.getElementById('items').innerHTML = nh_layout(nh_lay, nh_items, Number(nh_val('value').replace(/[^\d.]/g, '')) || 0);
 async function nh_woForm(id = '') {
   nh_woFile = null; nh_items = []; nh_lay = {}; nh_editId = id;
   document.getElementById('form').innerHTML = `<div class="card" id="woForm"><label>Upload work order (PDF, Excel, Word or photo)<input type="file" accept="${NH_ACCEPT}" onchange="nh_readWO(this)"></label>
-    ${nh_field('no', 'Work order no.')}${nh_field('date', 'Date')}<label>Vendor<input id="vendor" list="vendors"></label><datalist id="vendors">${S.vendors.map(v => `<option value="${nh_esc(v)}">`).join('')}</datalist>${nh_field('address', 'Vendor address (new vendor)')}${nh_field('phone', 'Vendor phone (new vendor)')}<label>Work type<input id="type" list="types"></label><datalist id="types"><option>MEP<option>Interior<option>Civil</datalist>
+    <div id="sum"></div><details><summary><b>View / type details</b></summary>${nh_field('no', 'Work order no.')}${nh_field('date', 'Date')}<label>Vendor<input id="vendor" list="vendors"></label><datalist id="vendors">${S.vendors.map(v => `<option value="${nh_esc(v)}">`).join('')}</datalist>${nh_field('address', 'Vendor address (new vendor)')}${nh_field('phone', 'Vendor phone (new vendor)')}<label>Work type<input id="type" list="types"></label><datalist id="types"><option>MEP<option>Interior<option>Civil</datalist>
     ${nh_field('desc', 'Description')}${nh_field('value', 'Total value ₹')}${nh_field('adv', 'Advance %')}${nh_field('rec', 'Advance recovered from each bill %')}${nh_field('ret', 'Retention %')}<div id="items"></div><p>Payment stages</p><div id="stages">${nh_stageRow()}${nh_stageRow()}</div>
-    <p><button onclick="document.getElementById('stages').insertAdjacentHTML('beforeend', nh_stageRow())">+ Stage</button></p><div id="sched"></div><p><button onclick="nh_saveWO(true)">Save draft</button> <button onclick="nh_saveWO()">Save and make PO</button> ${nh_close}</p></div>`;
-  document.getElementById('woForm').oninput = e => { if (e.target.id === 'rec') nh_lay.rec = e.target.value; nh_sched(); nh_keep(); };
+    <p><button onclick="document.getElementById('stages').insertAdjacentHTML('beforeend', nh_stageRow())">+ Stage</button></p><div id="sched"></div></details><p><button onclick="nh_saveWO()">Save</button> ${nh_close}</p></div>`;
+  document.getElementById('woForm').oninput = e => { if (e.target.id === 'rec') nh_lay.rec = e.target.value; nh_sched(); nh_summary(); nh_keep(); };
   if (id) {
     const w = S.wos.find(x => x.id === id);
     nh_fill({ ...w, address: w.layout.address, phone: w.layout.phone });
@@ -200,17 +205,59 @@ async function nh_readWO(input) {
 }
 const NH_WO = ['no', 'date', 'vendor', 'address', 'phone', 'type', 'desc', 'value', 'adv', 'ret'];
 let nh_items = [];
-async function nh_saveWO(draft) {
-  if (!draft && nh_lay.warnings?.length && !confirm(`${nh_lay.warnings.length} points in this work order are not settled. Make the PO anyway?`)) return;
+function nh_summary() {
+  const w = nh_formData(), value = nh_n(w.value), stages = w.stages.filter(x => nh_n(x.amount) > 0);
+  document.getElementById('sum').innerHTML = !w.vendor && !value ? '' : `<p><b>${nh_esc(w.vendor)}</b><br>Total ${nh_rs(value)}</p>` +
+    (stages.length ? nh_table(['Stage', 'Amount'], stages.map(x => [nh_esc(x.name), nh_n(x.amount)])) : '<p class="sub">No payment stages yet.</p>') +
+    nh_layout({ warnings: nh_lay.warnings });
+}
+async function nh_saveWO() {   // the PO is made later with the Make PO button on the card
   await nh_keep();
-  await nh_act('nhSaveWO', { wo: nh_formData(), id: nh_editId, draft: !!draft, file: nh_woFile });
+  await nh_act('nhSaveWO', { wo: nh_formData(), id: nh_editId, draft: true, file: nh_woFile });
   if (!document.getElementById('woForm')) await nh_store('readwrite', s => s.delete('draft'));
 }
-function nh_payForm(billId) {
+
+// Payments made before the app started.
+const nh_woOptions = () => S.wos.map(w => `<option value="${nh_esc(w.id)}">${nh_esc(nh_woName(w.id))}</option>`).join('');
+let nh_proof = null;
+function nh_oldForm() {
+  nh_proof = null;
+  const open = S.form.map((f, i) => [f, i]).filter(x => !x[0].wo && !/REJECT/i.test(x[0].status));
+  document.getElementById('form').innerHTML = `<div class="card"><b>Already paid</b>
+    <label>Work order<select id="owo"><option value="">No work order yet</option>${nh_woOptions()}</select></label>
+    ${open.length && S.wos.length ? `<label>Already in the Google Form? Pick it, nothing else to type<select id="ofm" onchange="nh_oldPick()"><option value="">No</option>${open.map(([f, i]) => `<option value="${i}">${nh_esc(f.payee)} ${nh_rs(f.amount)} ${nh_esc(f.date)}</option>`).join('')}</select></label>` : ''}
+    <div id="onew"><label>Payment proof (PDF or photo)<input type="file" accept="application/pdf,image/*" onchange="nh_readProof(this)"></label>
+    <label>Vendor (if no work order)<input id="ovendor" list="vendors"></label><datalist id="vendors">${S.vendors.map(v => `<option value="${nh_esc(v)}">`).join('')}</datalist>
+    ${nh_field('oamount', 'Amount ₹')}${nh_field('odate', 'Paid on (dd-mm-yyyy)')}${nh_field('oref', 'UTR / cheque no. (CASH if cash)')}${nh_field('oaccount', 'Paid to account')}${nh_field('odesc', 'What was it for')}
+    <label>Bill, if you have it<input id="obill" type="file"></label></div>
+    <p><button onclick="nh_saveOld()">Save</button> ${nh_close}</p></div>`;
+  document.getElementById('form').scrollIntoView();
+}
+const nh_oldPick = () => document.getElementById('onew').hidden = nh_val('ofm') !== '';
+async function nh_readProof(input) {
+  nh_proof = await nh_readFile(input.files[0]);
+  if (!nh_proof) return;
+  const p = await nhApi('nhReadProof', { file: nh_proof });
+  [['ovendor', 'payee'], ['oamount', 'amount'], ['odate', 'date'], ['oref', 'ref'], ['oaccount', 'account']].forEach(([i, k]) => { if (p[k]) document.getElementById(i).value = p[k]; });
+}
+async function nh_saveOld() {
+  const wo = nh_val('owo'), pick = document.getElementById('ofm')?.value;
+  if (pick) return wo ? nh_act('nhLink', { key: S.form[pick].key, wo, stage: '' }) : nhMsg('Choose the work order for this Google Form payment.');
+  nh_act('nhOld', { pay: { wo, vendor: nh_val('ovendor'), amount: nh_val('oamount'), date: nh_val('odate'), ref: nh_val('oref'), account: nh_val('oaccount'), desc: nh_val('odesc') },
+    file: nh_proof, bill: await nh_readFile(document.getElementById('obill').files[0]) });
+}
+function nh_noPO() {
+  const po = id => S.wos.find(w => w.id === id)?.po;
+  const rows = nh_all().filter(p => nh_live(p) && !po(p.wo) && (p.id?.startsWith('OP-') || (p.key && p.wo)));
+  return rows.length ? `<h3>Paid, but no PO (${rows.length}) · ${nh_rs(nh_sum(rows, 'amount'))}</h3>` + nh_table(['Vendor', 'Amount', 'Work order'], rows.map(p =>
+    [nh_esc(p.payee), p.amount, p.wo ? nh_esc(nh_woName(p.wo)) : S.user.raise && S.wos.length ? `<select id="a${p.id}">${nh_woOptions()}</select> <button onclick="nh_act('nhAttach',{id:'${p.id}',wo:nh_val('a${p.id}')})">Link</button>` : 'None'])) : '';
+}
+function nh_payForm(billId, woId) {
   if (!S.wos.length) return nhMsg('Add a work order first.');
+  if (woId && !nh_stageOptions(woId)) return nhMsg('Add the payment stages first: press Edit on this work order.');
   const b = S.bills.find(x => x.id === billId), w = b && S.wos.find(x => x.id === b.wo);
   const left = b && b.net - nh_sum(nh_all().filter(p => p.bill === b.id && nh_live(p)), 'amount');
-  document.getElementById('form').innerHTML = `<div class="card">${b ? `<b>${nh_esc(w.vendor)} · Bill ${nh_esc(b.no)} · ${nh_esc(b.stage)}</b>` : `<label>Work order and stage<select id="ws">${nh_stageOptions()}</select></label>`}${nh_field('amount', 'Amount ₹')}
+  document.getElementById('form').innerHTML = `<div class="card">${b ? `<b>${nh_esc(w.vendor)} · Bill ${nh_esc(b.no)} · ${nh_esc(b.stage)}</b>` : `<label>Work order and stage<select id="ws">${nh_stageOptions(woId)}</select></label>`}${nh_field('amount', 'Amount ₹')}
     ${nh_field('account', 'Account no.')}${nh_field('ifsc', 'IFSC code')}${nh_field('pdesc', 'Description')}<label>Bill / proforma<input id="doc" type="file"></label><p><button onclick="nh_raise('${b ? b.id : ''}')">Send for approval</button> ${nh_close}</p></div>`;
   if (b) document.getElementById('amount').value = left;
   document.getElementById('form').scrollIntoView();
@@ -219,9 +266,9 @@ async function nh_raise(billId) {
   const b = S.bills.find(x => x.id === billId), [wo, stage] = b ? [b.wo, b.stage] : nh_val('ws').split('|');
   nh_act('nhRaise', { pay: { wo, stage, bill: billId, amount: nh_val('amount'), account: nh_val('account'), ifsc: nh_val('ifsc'), desc: nh_val('pdesc') }, file: await nh_readFile(document.getElementById('doc').files[0]) });
 }
-function nh_decide(id, approve) {
+function nh_decide(id, approve, ask = 'Approve this payment?') {
   const remark = approve ? '' : prompt('Reason for rejecting');
-  if (approve ? confirm('Approve this payment?') : remark) nh_act('nhDecide', { id, approve, remark });
+  if (approve ? confirm(ask) : remark) nh_act('nhDecide', { id, approve, remark });
 }
 function nh_markPaid(id) { const ref = prompt('Payment reference (UTR)'); if (ref !== null) nh_act('nhPaid', { id, ref }); }
 function nh_linkForm(i, sel) { const [wo, stage] = document.getElementById(sel).value.split('|'); nh_act('nhLink', { key: S.form[i].key, wo, stage }); }

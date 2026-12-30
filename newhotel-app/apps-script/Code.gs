@@ -68,7 +68,7 @@ function doPost(e) {
       reports: (u, r) => scopeReports_(u, reports_(u, r)), decisions: (u, r) => scopeReports_(u, decisions_(u, r)), testPush: testPush_,
       sgDecide: sgDecide_, sgVendors: sgVendors_, storeMeta: storeMeta_, storeList: storeList_, storeRaise: storeRaise_, storeReceive: storeReceive_, storeInvoice: storeInvoice_,
       invoiceRead: invoiceRead_, sync: sync_, makePO: makePO_, editItem: editItem_, goodsList: goodsList_, goodsSave: goodsSave_, fileData: fileData_, poCancel: poCancel_, poUncancel: poUncancel_, readInvoice: readInvoice_, reqRead: reqRead_, hoReceiveList: hoReceiveList_, rateList: rateList_, rateCompare: rateCompare_, vendorList: vendorList_, vendorSave: vendorSave_, unitPhoneSave: unitPhoneSave_, invoiceReport: invoiceReport_, statementCheck: statementCheck_, taskList: taskList_, taskSave: taskSave_, taskRead: taskRead_, fsToken: fsTokenAction_,
-      nhLoad: nhLoad_, nhReadWO: nhReadWO_, nhReadBill: nhReadBill_, nhSaveBill: nhSaveBill_, nhMakePO: nhMakePO_, nhSaveWO: nhSaveWO_, nhRaise: nhRaise_, nhDecide: nhDecide_, nhPaid: nhPaid_, nhLink: nhLink_ };
+      nhLoad: nhLoad_, nhReadWO: nhReadWO_, nhReadBill: nhReadBill_, nhSaveBill: nhSaveBill_, nhMakePO: nhMakePO_, nhSaveWO: nhSaveWO_, nhRaise: nhRaise_, nhDecide: nhDecide_, nhPaid: nhPaid_, nhLink: nhLink_, nhReadProof: nhReadProof_, nhOld: nhOld_, nhAttach: nhAttach_ };
     const fn = handlers[req.action];
     if (!fn) throw appError_('BAD_REQUEST', 'Unknown action.');
     const user = previewUser_(realUser, req);
@@ -189,7 +189,7 @@ function pack_(list) {
 // another user sees it. Preview is READ-ONLY: nothing can be assigned, decided or registered while
 // previewing, so the sheet and the APP LOG always show the real person who acted.
 
-const WRITE_ACTIONS = ['nhSaveWO', 'nhSaveBill', 'nhMakePO', 'nhRaise', 'nhDecide', 'nhPaid', 'nhLink', 'assign', 'decide', 'hoDecide', 'register', 'storeRaise', 'storeReceive', 'storeInvoice', 'makePO', 'unitPhoneSave', 'editItem', 'goodsSave', 'sgDecide', 'vendorSave', 'poCancel', 'poUncancel', 'taskSave'];
+const WRITE_ACTIONS = ['nhSaveWO', 'nhSaveBill', 'nhMakePO', 'nhRaise', 'nhDecide', 'nhPaid', 'nhLink', 'nhOld', 'nhAttach', 'assign', 'decide', 'hoDecide', 'register', 'storeRaise', 'storeReceive', 'storeInvoice', 'makePO', 'unitPhoneSave', 'editItem', 'goodsSave', 'sgDecide', 'vendorSave', 'poCancel', 'poUncancel', 'taskSave'];
 
 function isAdmin_(u) {
   if (u.isAdmin) return true;
@@ -3701,7 +3701,7 @@ function nhSetup() {
 const NH_TABS = {
   'NH WORK ORDERS': ['ID', 'Added', 'Added by', 'WO No', 'WO Date', 'Vendor', 'Work type', 'Description', 'Value', 'Payment stages', 'File', 'Stage data', 'Item data', 'Advance %', 'Retention %', 'PO No', 'PO File', 'Layout data'],
   'NH BILLS': ['ID', 'Added', 'Added by', 'WO ID', 'Stage', 'Bill No', 'Bill date', 'Vendor', 'Amount', 'Advance adjusted', 'Retention', 'Net payable', 'File'],
-  'NH PAYMENTS': ['ID', 'Raised', 'Raised by', 'WO ID', 'Stage', 'Amount', 'Beneficiary', 'Account No', 'IFSC', 'Description', 'Document', 'Status', 'Decided by', 'Decided on', 'Remark', 'Paid on', 'Txn ref', 'Bill ID'],
+  'NH PAYMENTS': ['ID', 'Raised', 'Raised by', 'WO ID', 'Stage', 'Amount', 'Beneficiary', 'Account No', 'IFSC', 'Description', 'Document', 'Status', 'Decided by', 'Decided on', 'Remark', 'Paid on', 'Txn ref', 'Bill ID', 'Bill file'],
   'NH FORM LINKS': ['Form timestamp', 'WO ID', 'Stage', 'Linked by'],
 };
 
@@ -3732,7 +3732,7 @@ function nhState_() {
   const wos = nhRows_('NH WORK ORDERS').map(x => ({ id: x.r[0], no: x.r[3], date: x.r[4], vendor: vn(x.r[5]), type: x.r[6], desc: x.r[7], value: nhNum_(x.r[8]), file: x.r[10], stages: JSON.parse(x.r[11] || '[]'),
     items: JSON.parse(x.r[12] || '[]'), adv: nhNum_(x.r[13]), ret: nhNum_(x.r[14]), po: x.r[15] || '', poFile: x.r[16] || '', layout: JSON.parse(x.r[17] || '{}'), row: x.row }));
   const bills = nhRows_('NH BILLS').map(x => ({ id: x.r[0], wo: x.r[3], stage: x.r[4], no: x.r[5], date: x.r[6], amount: nhNum_(x.r[8]), advAdj: nhNum_(x.r[9]), retention: nhNum_(x.r[10]), net: nhNum_(x.r[11]), file: x.r[12] }));
-  const pays = nhRows_('NH PAYMENTS').map(x => ({ id: x.r[0], at: x.r[1], by: x.r[2], wo: x.r[3], stage: x.r[4], amount: nhNum_(x.r[5]), payee: vn(x.r[6]), account: x.r[7], ifsc: x.r[8], desc: x.r[9], doc: x.r[10], status: x.r[11], decidedBy: x.r[12], decidedOn: x.r[13], remark: x.r[14], paidOn: x.r[15], ref: x.r[16], bill: x.r[17] || '', row: x.row }));
+  const pays = nhRows_('NH PAYMENTS').map(x => ({ id: x.r[0], at: x.r[1], by: x.r[2], wo: x.r[3], stage: x.r[4], amount: nhNum_(x.r[5]), payee: vn(x.r[6]), account: x.r[7], ifsc: x.r[8], desc: x.r[9], doc: x.r[10], status: x.r[11], decidedBy: x.r[12], decidedOn: x.r[13], remark: x.r[14], paidOn: x.r[15], ref: x.r[16], bill: x.r[17] || '', billFile: x.r[18] || '', row: x.row }));
   const links = {};
   nhRows_('NH FORM LINKS').forEach(x => links[x.r[0]] = { wo: x.r[1], stage: x.r[2] });
   const sh = SpreadsheetApp.openById(PAY_BOOK).getSheetByName('Form Responses 1');
@@ -3786,7 +3786,7 @@ function nhSaveWO_(user, req) {
   if (!u.raise) fail_('Not allowed.');
   const w = req.wo, value = nhNum_(w.value);
   const s = nhState_(), old = req.id ? s.wos.find(x => x.id === req.id) || fail_('Work order not found.') : null;
-  if (old && (old.po || s.bills.some(b => b.wo === old.id) || s.pays.concat(s.form).some(p => p.wo === old.id))) fail_('This work order can no longer be edited.');
+  if (old && (old.po || s.bills.some(b => b.wo === old.id) || s.pays.concat(s.form).some(p => p.wo === old.id && p.stage))) fail_('This work order can no longer be edited.');
   const stages = (w.stages || []).map(x => ({ name: nhText_(x.name), amount: nhNum_(x.amount) })).filter(x => x.name && x.amount > 0);
   if (!w.vendor || !(value > 0)) fail_('Vendor and value are needed.');
   if (!req.draft && !stages.length) fail_('At least one payment stage is needed to make the PO.');
@@ -3818,7 +3818,7 @@ function nhPO_(w) {
     lines = [{ orderNo: '', item: w.desc || w.type || 'Work', qty: 1, uom: 'Job', price: w.value, tax: 0, total: w.value }];
   lines.forEach((l, i) => l.orderNo = String(i + 1));
   const link = poPdf_({ poNo: no, date: new Date(), hotel: SG_HOTEL, billToHotel: SG_HOTEL, vendor: v, vendorEmail: vendorEmailOf_(v[0]), days: '', lines: lines,
-    total: w.value, subtotal: w.value, discountAmt: 0, terms: '', note: 'Against work order ' + w.no + ' ' + w.date + '. Payment: ' + w.stages.map(x => x.name + ' ' + x.amount).join(', ') });
+    total: w.value, subtotal: w.value, discountAmt: 0, terms: '', note: (nhUsed_(nhState_(), w.id) ? 'For an earlier order; payment already made against it. ' : '') + 'Against work order ' + w.no + ' ' + w.date + '. Payment: ' + w.stages.map(x => x.name + ' ' + x.amount).join(', ') });
   nhTab_('NH WORK ORDERS').getRange(w.row, 16, 1, 2).setValues([[no, link]]);
 }
 function nhMakePO_(user, req) {
@@ -3855,7 +3855,8 @@ function nhRaise_(user, req) {
     if (nhUsed_(s, p.wo) + amount > s.wos.find(w => w.id === p.wo).value + 0.5) fail_('This is more than the work order balance.');
     p.stage = bill.stage;
   } else nhRoom_(s, p.wo, p.stage, amount);
-  const payee = s.wos.find(w => w.id === p.wo).vendor;
+  const target = s.wos.find(w => w.id === p.wo), payee = target.vendor;
+  if (nhClosed_() && !target.po) fail_('Make the PO first. No payment without a PO.');
   nhTab_('NH PAYMENTS').appendRow(['PR-' + Date.now(), nhNow_(), u.email, p.wo, p.stage, String(amount), payee, nhText_(p.account),
     nhText_(p.ifsc).toUpperCase(), nhText_(p.desc), nhFile_(req.file), 'PENDING', '', '', '', '', '', bill ? bill.id : '']);
 }
@@ -3865,6 +3866,12 @@ function nhDecide_(user, req) {
   const u = nhWho_(user);
   if (!u.approve) fail_('Not allowed.');
   const p = nhPay_(req.id);
+  if (p.status === 'TO VERIFY') {
+    if (u.email !== NH_USERS[0][1]) fail_('Only Rohit can verify old payments.');
+    if (!req.approve && !req.remark) fail_('Please give a reason for rejecting.');
+    nhTab_('NH PAYMENTS').getRange(p.row, 12, 1, 4).setValues([[req.approve ? 'PAID' : 'REJECTED', u.email, nhNow_(), nhText_(req.remark)]]);
+    return;
+  }
   if (p.status !== 'PENDING') fail_('This request is already ' + p.status.toLowerCase() + '.');
   if (!req.approve && !req.remark) fail_('Please give a reason for rejecting.');
   nhTab_('NH PAYMENTS').getRange(p.row, 12, 1, 4).setValues([[req.approve ? 'APPROVED' : 'REJECTED', u.email, nhNow_(), nhText_(req.remark)]]);
@@ -3882,6 +3889,46 @@ function nhLink_(user, req) {
   if (!u.raise) fail_('Not allowed.');
   const s = nhState_(), f = s.form.find(x => x.key === req.key) || fail_('Payment not found.');
   if (f.wo) fail_('Already linked.');
-  nhRoom_(s, req.wo, req.stage, f.amount);
+  if (req.stage) nhRoom_(s, req.wo, req.stage, f.amount);
+  else nhWoRoom_(s, req.wo, f.amount);
   nhTab_('NH FORM LINKS').appendRow([f.key, req.wo, req.stage, u.email]);
+}
+
+// Payments made before the app started. They close after OLD_LAST.
+const OLD_LAST = '2027-01-15';
+const nhClosed_ = () => Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd') > OLD_LAST;
+const nhRef_ = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+function nhWoRoom_(s, woId, amount) {
+  const wo = s.wos.find(w => w.id === woId) || fail_('Work order not found.');
+  if (nhUsed_(s, woId) + amount > wo.value + 0.5) fail_('This is more than the work order balance.');
+  return wo;
+}
+function nhReadProof_(user, req) {
+  return nhAI_(user, req, 'This is proof of a payment already made (bank advice, UPI screenshot, cheque or voucher). Read who was paid, the amount in rupees, ' +
+    'the payment date (dd-mm-yyyy), the UTR / transaction reference / cheque number and the account number paid to. Leave empty what is not there.',
+    { payee: NH_S, amount: NH_N, date: NH_S, ref: NH_S, account: NH_S });
+}
+function nhOld_(user, req) {
+  const u = nhWho_(user);
+  if (!u.raise) fail_('Not allowed.');
+  if (nhClosed_()) fail_('Old payment entries closed on 15-01-2027.');
+  const p = req.pay, amount = nhNum_(p.amount), ref = nhText_(p.ref), key = nhRef_(ref), date = nhText_(p.date), s = nhState_();
+  const wo = p.wo ? nhWoRoom_(s, p.wo, amount) : null;
+  const typed = wo ? wo.vendor : nhText_(String(p.vendor || '').replace(/\s+/g, ' ')), payee = nhVendor_(typed, s.vendors) || typed;
+  if (!payee || !(amount > 0) || !date || !key) fail_('Vendor or work order, amount, date and UTR are needed (type CASH for cash).');
+  if (!req.file) fail_('Please upload the payment proof.');
+  const live = s.pays.filter(x => !/REJECT/i.test(x.status));
+  if (key === 'CASH') { if (live.some(x => x.payee === payee && x.amount === amount && x.paidOn === date)) fail_('This cash payment is already entered.'); }
+  else if (live.some(x => nhRef_(x.ref) === key)) fail_('This UTR is already entered.');
+  else if (s.form.some(x => nhRef_(x.ref) === key)) fail_('This payment is in the Google Form. Pick it from the list instead.');
+  nhTab_('NH PAYMENTS').appendRow(['OP-' + Date.now(), nhNow_(), u.email, p.wo || '', '', String(amount), payee, nhText_(p.account), '', nhText_(p.desc),
+    nhFile_(req.file), 'TO VERIFY', '', '', '', date, ref, '', nhFile_(req.bill)]);
+}
+/** Puts an old payment that has no work order against one. */
+function nhAttach_(user, req) {
+  if (!nhWho_(user).raise) fail_('Not allowed.');
+  const s = nhState_(), p = s.pays.find(x => x.id === req.id) || fail_('Payment not found.');
+  if (p.wo) fail_('Already linked.');
+  nhWoRoom_(s, req.wo, p.amount);
+  nhTab_('NH PAYMENTS').getRange(p.row, 4).setValue(req.wo);
 }
