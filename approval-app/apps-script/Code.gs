@@ -977,19 +977,23 @@ const UNIT_MAP = [
   ['Darjeeling', 'POSHTEL', ['poshtel']],
   ['Darjeeling', 'Swiss', ['swiss']],
   ['Darjeeling', 'West Gate', ['westgate', 'west']],
+  ['Gangtok', 'Abode', ['abode']],
   ['Gangtok', 'Grand', ['grand']],
   ['Gangtok', 'Namnang', ['namnang']],
   ['Gangtok', 'Norling', ['norling']],
   ['Gangtok', 'North Star', ['northstar']],
+  ['Gangtok', 'Oriental', ['oriental']],
   ['Gangtok', 'Signature', ['signature']],
   ['Gangtok', 'Ttakshang', ['ttakshang']],
   ['Goa', 'Calangute', ['calangute']],
   ['HP', 'Le Royale', ['royale']],
   ['Kalimpong', 'Barsana', ['barsana']],
+  ['Kalimpong', 'Lillium', ['lillium']],
   ['Kalimpong', 'Samthar', ['samthar']],
   ['Kalimpong', 'Sherpa', ['sherpa']],
   ['North Sikkim', 'Gangchen', ['gangchen']],
   ['North Sikkim', 'Khangri', ['khangri']],
+  ['North Sikkim', 'Lhayul', ['lhayul']],
   ['North Sikkim', 'Panghen', ['panghen']],
   ['Pelling', 'Newa', ['newa']],
   ['Pelling', 'Tashi Ghang', ['tashi']],
@@ -998,6 +1002,8 @@ const UNIT_MAP = [
   ['UK', 'Ganges', ['ganges']],
   ['UK', 'Jungle', ['jungle']],
   ['Rajasthan', 'SALASAR', ['salasar']],
+  ['UP', 'Kashinaama', ['kashinaama']],
+  ['HP', 'Mountain', ['mountain']],   // kept last: "Sherpa Mountain Inn" must match Sherpa first
 ];
 
 function reports_(user, req) {

@@ -694,7 +694,7 @@ function exportData(which) {
     const mine = which === 'myinv', rows = mine ? sv.invHit || [] : invoiceRows();
     return {
       title: 'Invoices', file: mine ? `Invoices ${sv.unit} ${stamp}` : `Invoices ${stamp}`, money: 5,
-      filters: mine ? filterText([['Unit', sv.unit], ['Vendor', sv.ven], ['Search', sv.q.trim()]]) : filterText([['Vendor', IF.vendor || IF.vtext.trim()], ['Unit', IF.unit], ['Search', IF.q.trim()]]),
+      filters: mine ? filterText([['Unit', sv.unit], ['Vendor', sv.ven], ['Search', sv.q.trim()]]) : filterText([['Vendor', IF.vendor || IF.vtext.trim()], ['Cluster', IF.cluster], ['Unit', IF.unit], ['Search', IF.q.trim()]]),
       head: ['#', 'Vendor', 'Invoice No', 'Invoice date', 'Uploaded', 'Invoice amount', 'PO No', 'PO date', 'Unit', 'PO amount', 'Invoice link', 'PO link'],
       body: rows.map((r, i) => [i + 1, r.v, r.inv, r.idt ? fmtDate(r.idt) : '', r.up ? fmtDate(r.up) : '', r.amt, r.po, r.pd ? fmtDate(r.pd) : '', r.u, r.pt, r.il, r.pl]),
       pdfCols: [0, 1, 2, 3, 5, 6, 7, 8, 9],
@@ -704,7 +704,7 @@ function exportData(which) {
     const rows = poRepRows();
     return {
       title: 'PO report', file: `PO report ${stamp}`, money: 6,
-      filters: filterText([['Vendor', PF.vendor || PF.vtext.trim()], ['Unit', PF.unit], ['Status', PF.st], ['Month', PF.month && monthLabel(PF.month)], ['Search', PF.q.trim()]]),
+      filters: filterText([['Vendor', PF.vendor || PF.vtext.trim()], ['Cluster', PF.cluster], ['Unit', PF.unit], ['Status', PF.st], ['Month', PF.month && monthLabel(PF.month)], ['Search', PF.q.trim()]]),
       head: ['#', 'PO No', 'PO date', 'Unit', 'Vendor', 'Items', 'PO amount', 'Goods', 'Invoice status', 'Invoice No', 'Invoice amount', 'PO link'],
       body: rows.map((p, i) => [i + 1, p.po, p.d ? fmtDate(p.d) : '', p.u, p.v, p.n, Math.round(p.t), GOODS[p.g], p.s, p.ino, p.ia ? Math.round(p.ia) : '', p.l]),
       pdfCols: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
@@ -2285,7 +2285,8 @@ const REP_UNIT_WORDS = [['DIRANG', ['dirang']], ['Green', ['green']], ['Bougainv
   ['West Gate', ['westgate', 'west']], ['Grand', ['grand']], ['Namnang', ['namnang']], ['Norling', ['norling']], ['North Star', ['northstar']],
   ['Signature', ['signature']], ['Ttakshang', ['ttakshang']], ['Calangute', ['calangute']], ['Le Royale', ['royale']], ['Barsana', ['barsana']],
   ['Samthar', ['samthar']], ['Sherpa', ['sherpa']], ['Gangchen', ['gangchen']], ['Khangri', ['khangri']], ['Panghen', ['panghen']], ['Newa', ['newa']],
-  ['Tashi Ghang', ['tashi']], ['Head Office', ['headoffice', 'head']], ['Singalila', ['singalila']], ['Ganges', ['ganges']], ['Jungle', ['jungle']], ['SALASAR', ['salasar']]];
+  ['Tashi Ghang', ['tashi']], ['Head Office', ['headoffice', 'head']], ['Singalila', ['singalila']], ['Ganges', ['ganges']], ['Jungle', ['jungle']], ['SALASAR', ['salasar']],
+  ['Abode', ['abode']], ['Oriental', ['oriental']], ['Lillium', ['lillium']], ['Lhayul', ['lhayul']], ['Kashinaama', ['kashinaama']], ['Mountain', ['mountain']]];
 const repUnitOf = (raw) => { const n = String(raw || '').toLowerCase().replace(/[^a-z0-9]/g, ''); const m = REP_UNIT_WORDS.find(([, w]) => w.some((k) => n.includes(k))); return m ? m[0] : String(raw || '').trim(); };
 const inStoreReports = () => $('viewReports').parentElement === $('storeRepSlot');
 function lockStoreUnit(f) { if (inStoreReports()) { f.cluster = ''; f.unit = repUnitOf(state.store.unit); } }
@@ -2648,7 +2649,15 @@ function renderVendors() {
     : '<p class="empty">No vendor matches.</p>';
 }
 // ---------- HO: Invoices report (each uploaded invoice with its PO; view / download / share both) ----------
-const IF = { vendor: '', vtext: '', unit: '', q: '' };
+const IF = { vendor: '', vtext: '', cluster: '', unit: '', q: '' };
+// Cluster of a unit, from the same list the other reports use (sent by the server with the reports)
+const unitMapNow = () => (state.reports && state.reports.unitMap) || [];
+const clusterOf = (unit) => (unitMapNow().find((x) => x[1] === unit) || ['Other'])[0];
+function clusterSelect(id, current, units) {
+  const have = new Set(units.map(clusterOf));
+  const list = [...new Set(unitMapNow().map((x) => x[0]).concat('Other'))].filter((c) => have.has(c));
+  return fillSelect(id, 'All clusters', list.map((c) => [c, c]), current);
+}
 async function loadInvoices(fresh) {
   try { state.irep = await api('invoiceReport', fresh ? { fresh: true } : {}); } catch (e) { $('iBody').innerHTML = ''; return handleError(e); }
   if (vOn('inv')) renderInvoices(); else if (vOn('po')) renderPoRep();
@@ -2657,7 +2666,7 @@ async function loadInvoices(fresh) {
 function invoiceRows() {
   const words = IF.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const vt = IF.vtext.trim().toLowerCase();   // vendor box: exact pick, or the part typed so far
-  return ((state.irep && state.irep.rows) || []).filter((r) => (IF.vendor ? r.v === IF.vendor : !vt || r.v.toLowerCase().includes(vt)) && (!IF.unit || r.u === IF.unit) &&
+  return ((state.irep && state.irep.rows) || []).filter((r) => (IF.vendor ? r.v === IF.vendor : !vt || r.v.toLowerCase().includes(vt)) && (!IF.unit || r.u === IF.unit) && (!IF.cluster || clusterOf(r.u) === IF.cluster) &&
     words.every((w) => [r.inv, r.po, r.v, r.u].join(' ').toLowerCase().includes(w)));
 }
 function fileBtns(link, label, name) {
@@ -2670,9 +2679,12 @@ function renderInvoices() {
   if (!state.irep) { $('iBody').innerHTML = '<p class="empty">Loading invoices…</p>'; if (!IF.loading) { IF.loading = true; loadInvoices().finally(() => (IF.loading = false)); } return; }
   if (vOn('inv')) logUse('invoices', IF.unit);
   const all = state.irep.rows, V = state.irep.vendors || {};
-  const vendors = [...new Set(all.filter((r) => !IF.unit || r.u === IF.unit).map((r) => r.v).filter(Boolean))].sort((a, b) => a.localeCompare(b));   // only vendors with an invoice in the chosen unit
+  const everyUnit = [...new Set(all.map((r) => r.u).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  IF.cluster = clusterSelect('iCluster', IF.cluster, everyUnit);
+  const units = everyUnit.filter((u) => !IF.cluster || clusterOf(u) === IF.cluster);
+  if (IF.unit && !units.includes(IF.unit)) IF.unit = '';
+  const vendors = [...new Set(all.filter((r) => (IF.unit ? r.u === IF.unit : !IF.cluster || clusterOf(r.u) === IF.cluster)).map((r) => r.v).filter(Boolean))].sort((a, b) => a.localeCompare(b));   // only vendors with an invoice in the chosen unit
   if (IF.vendor && !vendors.includes(IF.vendor)) { IF.vendor = ''; IF.vtext = ''; IF.stmt = null; }   // picked vendor has no invoice in this unit
-  const units = [...new Set(all.map((r) => r.u).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   IF.names = vendors;
   $('iVendor').placeholder = `All vendors (${vendors.length}) – type to search`;
   if ($('iVendor').value !== IF.vtext) $('iVendor').value = IF.vtext;
@@ -2772,7 +2784,7 @@ function stmtUnits() {
   const S = IF.stmt;
   if (!S || S.busy) return [];
   const all = S.units && S.units.length ? S.units : [S];
-  return IF.unit ? all.filter((x) => x.unit === IF.unit) : all;
+  return all.filter((x) => (IF.unit ? x.unit === IF.unit : !IF.cluster || clusterOf(x.unit) === IF.cluster));
 }
 function stmtRows() {   // one list for the screen, Excel and PDF
   const out = [];
@@ -2823,9 +2835,10 @@ function renderStmt() {
   $('iStmtClose').onclick = () => { IF.stmt = null; renderStmt(); };
 }
 $('iSug').addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-vpick]'); if (b) { e.preventDefault(); pickIVendor(b.dataset.vpick); } });
+$('iCluster').onchange = (e) => { IF.cluster = e.target.value; IF.unit = ''; renderInvoices(); renderStmt(); };
 $('iUnit').onchange = (e) => { IF.unit = e.target.value; renderInvoices(); renderStmt(); };
 $('iSearch').oninput = (e) => { IF.q = e.target.value; renderInvoices(); };
-$('iClear').onclick = () => { $('iSug').hidden = true; IF.stmt = null; renderStmt(); IF.vendor = ''; IF.vtext = ''; IF.unit = ''; IF.q = ''; renderInvoices(); };
+$('iClear').onclick = () => { $('iSug').hidden = true; IF.stmt = null; renderStmt(); IF.vendor = ''; IF.vtext = ''; IF.cluster = ''; IF.unit = ''; IF.q = ''; renderInvoices(); };
 $('vSel').onchange = (e) => { VF.sel = e.target.value; VF.edit = ''; renderVendors(); };
 $('vSearch').oninput = (e) => { VF.q = e.target.value; renderVendors(); };
 $('vClear').onclick = () => { VF.sel = ''; VF.q = ''; VF.edit = ''; renderVendors(); };
@@ -2959,22 +2972,24 @@ window.__nlp = { state, api };
     root.setProperty('--pbarH', h(document.getElementById('pAllWrap')) + 'px');
     root.setProperty('--segRH', (h(document.querySelector('#app > #viewReports > .seg')) + 6) + 'px');
     const hf = [...document.querySelectorAll('#viewVendorHub .filters')].map(h).find((x) => x) || 0;
+    root.setProperty('--hubS', (h(document.querySelector('#viewVendorHub > .seg')) || 42) + 'px');   // Vendors sub-tabs: filters lock just below them
     root.setProperty('--hubF', hf + 'px');   // Vendors tab: height of the locked filters (table heading locks just below them)
+    root.setProperty('--repF', h(document.querySelector('#app > #viewReports .filters')) + 'px');   // Reports tab: same, for the unit × month heading
   };
   const ro = new ResizeObserver(set);
   ['.bar', '#viewAsBar', '.tabs', '#viewStore > .storehead', '#viewStore > .seg', '#viewReports > .seg', '#pAllWrap', '#viewVendorHub > .seg'].forEach((s) => { const el = document.querySelector(s); if (el) ro.observe(el); });
-  document.querySelectorAll('#viewVendorHub .filters').forEach((el) => ro.observe(el));
+  document.querySelectorAll('#viewVendorHub .filters, #app > #viewReports .filters').forEach((el) => ro.observe(el));
   window.addEventListener('resize', set); set();
 })();
 
 // ---------- HO: PO report (every PO since 1 April with goods and invoice status; table on desktop, cards on phone) ----------
-const PF = { vendor: '', vtext: '', unit: '', st: '', month: '', q: '', show: 200 };
+const PF = { vendor: '', vtext: '', cluster: '', unit: '', st: '', month: '', q: '', show: 200 };
 const posList = () => ((state.irep && state.irep.pos) || []).filter((p) => String(p.v).toLowerCase().replace(/[^a-z]/g, '').indexOf('centralstore') === -1);   // Central Store POs are left out
 const GOODS = { all: 'Received', part: 'Part pending', none: 'Not received', cx: 'PO cancelled' };
 function poRepRows() {
   const words = PF.q.trim().toLowerCase().split(/\s+/).filter(Boolean), vt = PF.vtext.trim().toLowerCase();
   return posList().filter((p) => (PF.vendor ? p.v === PF.vendor : !vt || p.v.toLowerCase().includes(vt)) &&
-    (!PF.unit || p.u === PF.unit) && (!PF.st || p.s === PF.st) && (!PF.month || String(p.d).slice(0, 7) === PF.month) &&
+    (!PF.unit || p.u === PF.unit) && (!PF.cluster || clusterOf(p.u) === PF.cluster) && (!PF.st || p.s === PF.st) && (!PF.month || String(p.d).slice(0, 7) === PF.month) &&
     words.every((w) => [p.po, p.v, p.u, p.ino].join(' ').toLowerCase().includes(w)));
 }
 function renderPoRep() {
@@ -2985,7 +3000,9 @@ function renderPoRep() {
   $('pVendor').placeholder = `All vendors (${PF.names.length}) – type to search`;
   if ($('pVendor').value !== PF.vtext) $('pVendor').value = PF.vtext;
   $('pVendor').classList.toggle('on-filter', !!PF.vtext);
-  PF.unit = fillSelect('pUnitF', 'All units', [...new Set(all.map((p) => p.u).filter(Boolean))].sort((a, b) => a.localeCompare(b)).map((u) => [u, u]), PF.unit);
+  const poUnits = [...new Set(all.map((p) => p.u).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  PF.cluster = clusterSelect('pCluster', PF.cluster, poUnits);
+  PF.unit = fillSelect('pUnitF', 'All units', poUnits.filter((u) => !PF.cluster || clusterOf(u) === PF.cluster).map((u) => [u, u]), PF.unit);
   PF.month = fillSelect('pMonth', 'All months', [...new Set(all.map((p) => String(p.d).slice(0, 7)).filter((m) => /^\d{4}-\d{2}$/.test(m)))].sort().reverse().map((m) => [m, monthLabel(m)]), PF.month);
   $('pStat').value = PF.st; $('pStat').classList.toggle('on-filter', !!PF.st);
   if ($('pSearch').value !== PF.q) $('pSearch').value = PF.q;
@@ -3025,7 +3042,8 @@ $('pSug').onmousedown = (e) => e.preventDefault();
 $('pSug').onclick = (e) => { const b = e.target.closest('[data-pvpick]'); if (!b) return; PF.vtext = PF.vendor = b.dataset.pvpick; $('pSug').hidden = true; PF.show = 200; renderPoRep(); };
 [['pUnitF', 'unit'], ['pStat', 'st'], ['pMonth', 'month']].forEach(([id, k]) => ($(id).onchange = (e) => { PF[k] = e.target.value; PF.show = 200; renderPoRep(); }));
 $('pSearch').oninput = (e) => { PF.q = e.target.value; PF.show = 200; clearTimeout(PF.t); PF.t = setTimeout(renderPoRep, 250); };
-$('pClear').onclick = () => { Object.assign(PF, { vendor: '', vtext: '', unit: '', st: '', month: '', q: '', show: 200 }); renderPoRep(); };
+$('pCluster').onchange = (e) => { PF.cluster = e.target.value; PF.unit = ''; PF.show = 200; renderPoRep(); };
+$('pClear').onclick = () => { Object.assign(PF, { vendor: '', vtext: '', cluster: '', unit: '', st: '', month: '', q: '', show: 200 }); renderPoRep(); };
 
 // ---------- PO cancellation (HO + admin): a whole PO, only while nothing is received and no invoice is uploaded ----------
 // The sheet is not changed: the cancellation is kept in the app's own locked tab, and every list and report leaves the PO out.
