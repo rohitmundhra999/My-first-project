@@ -3683,7 +3683,7 @@ function taskRead_(user, req, realUser) {
 // ======================= APP USAGE: who opened the app and checked invoices =======================
 const USAGE_TAB = 'APP USAGE';
 const USAGE_TO = 'rohit@summithotels.in';
-const USAGE_SKIP = ['sneha.singhal', 'snehasinghal', 'vivek.jha', 'vivekjha', 'yogesh.sha', 'yogeshsha'].map(n => n + '@summithotels.in');   // left out of the report
+const USAGE_SKIP = ['sneha.singhal', 'snehasinghal', 'vivek.jha', 'vivekjha', 'yogesh.sha', 'yogeshsha', 'govind'].map(n => n + '@summithotels.in');   // left out of the report
 
 function usageSheet_() {
   const b = book_();
