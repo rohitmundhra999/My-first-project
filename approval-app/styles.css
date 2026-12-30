@@ -591,3 +591,26 @@ a.btn { text-decoration: none; }
   body:has(#tabReports.on) #who::before { content: "Reports · "; font-weight: 700; }
   body:has(#tabVendorsHub.on) #who::before { content: "Vendors · "; font-weight: 700; }
 }
+
+/* ===== Filters and locked headings 2026-12-30 ===== */
+/* Laptop/desktop: all drop-downs in one neat row, search below; table headings lock just under the filters */
+@media (min-width: 900px) {
+  #app .filters { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  #app .filters > input[type=search] { grid-column: 1 / -1; }
+}
+@media (min-width: 1000px) {
+  #viewVendorHub .dtable thead th { top: calc(var(--top, 56px) + var(--tabsH, 48px) + 42px + var(--hubF, 60px) + 12px); }
+  #app > #viewReports .matrix th { top: calc(var(--top, 56px) + var(--tabsH, 48px) + var(--segRH, 46px) + var(--repF, 100px) + 12px); }
+}
+/* Phone: the three Vendors tabs fit on one line; the vendor search box gets the full width */
+@media (max-width: 640px) {
+  #viewVendorHub > .seg button { flex: 1 1 0; padding-left: 4px; padding-right: 4px; font-size: 12.5px; }
+  .filters > .sugwrap { grid-column: 1 / -1; }
+}
+@media (min-width: 900px) { #app .filters > .sugwrap { grid-column: span 2; } }
+@media (max-width: 640px) {
+  #app > #viewReports > .seg, #viewVendorHub > .seg { box-shadow: 0 6px 0 var(--page); }   /* the band above no longer covers the main tabs */
+  .mwrap { max-height: calc(100dvh - var(--top, 56px) - var(--segRH, 90px) - 24px); }   /* month headings stay in view */
+}
+@media (min-width: 641px) { #viewVendorHub .filters { top: calc(var(--top, 56px) + var(--tabsH, 48px) + var(--hubS, 42px)); } }
+@media (min-width: 1000px) { #viewVendorHub .dtable thead th { top: calc(var(--top, 56px) + var(--tabsH, 48px) + var(--hubS, 42px) + var(--hubF, 60px) + 12px); } }
