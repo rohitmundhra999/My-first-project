@@ -3328,3 +3328,4 @@ async function toWav(blob) {
 
 
 window.nhApiRaw = api;   // used by nh.js (work orders, payments)
+window.loadLibs = loadLibs;
