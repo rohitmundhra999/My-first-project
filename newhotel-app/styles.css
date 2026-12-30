@@ -609,3 +609,14 @@ a.btn { text-decoration: none; }
 .bar .btn.ghost:hover { background: #fff; }
 .hlogo img, .bar .hlogo img { height: 48px; background: #fff; border-radius: 6px; }
 #signin img { width: 180px; height: auto; background: #fff; border-radius: 12px; padding: 8px; }
+
+/* work orders */
+#viewNh button { background: var(--brand); color: #fff; border: 0; border-radius: 8px; padding: 9px 14px; margin: 4px 4px 4px 0; font-weight: 600; cursor: pointer; }
+#viewNh label { display: block; margin: 8px 0; }
+#viewNh input, #viewNh select { display: block; width: 100%; box-sizing: border-box; padding: 9px; margin-top: 3px; border: 1px solid var(--border); border-radius: 8px; }
+#viewNh .stage { display: flex; gap: 8px; }
+#viewNh .scroll { overflow-x: auto; }
+#viewNh table { border-collapse: collapse; width: 100%; font-size: 13px; }
+#viewNh th, #viewNh td { border: 1px solid var(--border); padding: 5px 7px; text-align: left; }
+#viewNh th { background: var(--brand-soft); }
+#viewNh td.r { text-align: right; white-space: nowrap; }

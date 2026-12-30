@@ -68,7 +68,7 @@ function doPost(e) {
       reports: (u, r) => scopeReports_(u, reports_(u, r)), decisions: (u, r) => scopeReports_(u, decisions_(u, r)), testPush: testPush_,
       sgDecide: sgDecide_, sgVendors: sgVendors_, storeMeta: storeMeta_, storeList: storeList_, storeRaise: storeRaise_, storeReceive: storeReceive_, storeInvoice: storeInvoice_,
       invoiceRead: invoiceRead_, sync: sync_, makePO: makePO_, editItem: editItem_, goodsList: goodsList_, goodsSave: goodsSave_, fileData: fileData_, poCancel: poCancel_, poUncancel: poUncancel_, readInvoice: readInvoice_, reqRead: reqRead_, hoReceiveList: hoReceiveList_, rateList: rateList_, rateCompare: rateCompare_, vendorList: vendorList_, vendorSave: vendorSave_, unitPhoneSave: unitPhoneSave_, invoiceReport: invoiceReport_, statementCheck: statementCheck_, taskList: taskList_, taskSave: taskSave_, taskRead: taskRead_, fsToken: fsTokenAction_,
-      nhLoad: nhLoad_, nhReadWO: nhReadWO_, nhSaveWO: nhSaveWO_, nhRaise: nhRaise_, nhDecide: nhDecide_, nhPaid: nhPaid_, nhLink: nhLink_ };
+      nhLoad: nhLoad_, nhReadWO: nhReadWO_, nhReadBill: nhReadBill_, nhSaveBill: nhSaveBill_, nhMakePO: nhMakePO_, nhSaveWO: nhSaveWO_, nhRaise: nhRaise_, nhDecide: nhDecide_, nhPaid: nhPaid_, nhLink: nhLink_ };
     const fn = handlers[req.action];
     if (!fn) throw appError_('BAD_REQUEST', 'Unknown action.');
     const user = previewUser_(realUser, req);
@@ -189,7 +189,7 @@ function pack_(list) {
 // another user sees it. Preview is READ-ONLY: nothing can be assigned, decided or registered while
 // previewing, so the sheet and the APP LOG always show the real person who acted.
 
-const WRITE_ACTIONS = ['nhSaveWO', 'nhRaise', 'nhDecide', 'nhPaid', 'nhLink', 'assign', 'decide', 'hoDecide', 'register', 'storeRaise', 'storeReceive', 'storeInvoice', 'makePO', 'unitPhoneSave', 'editItem', 'goodsSave', 'sgDecide', 'vendorSave', 'poCancel', 'poUncancel', 'taskSave'];
+const WRITE_ACTIONS = ['nhSaveWO', 'nhSaveBill', 'nhMakePO', 'nhRaise', 'nhDecide', 'nhPaid', 'nhLink', 'assign', 'decide', 'hoDecide', 'register', 'storeRaise', 'storeReceive', 'storeInvoice', 'makePO', 'unitPhoneSave', 'editItem', 'goodsSave', 'sgDecide', 'vendorSave', 'poCancel', 'poUncancel', 'taskSave'];
 
 function isAdmin_(u) {
   if (u.isAdmin) return true;
@@ -3670,17 +3670,26 @@ function nhWho_(user) {
   const r = NH_USERS.find(x => x[1] === user.email) || [];
   return { email: user.email, raise: !!r[3], approve: !!r[4] };
 }
+function lock(sh) { const p = sh.protect().setDescription('App data: only Rohit'); p.removeEditors(p.getEditors().filter(e => e.getEmail() !== NH_USERS[0][1])); if (p.canDomainEdit()) p.setDomainEdit(false); }
+/** Makes missing app tabs and adds new column headings at the end. */
+function nhTabs_() {
+  Object.keys(NH_TABS).forEach(n => {
+    const h = NH_TABS[n];
+    let sh = book_().getSheetByName(n);
+    if (!sh) { sh = tab_(n, h); sh.getRange('A:R').setNumberFormat('@'); lock(sh); }
+    if (sh.getLastColumn() < h.length) { sh.getRange(1, 1, sh.getMaxRows(), h.length).setNumberFormat('@'); sh.getRange(1, 1, 1, h.length).setValues([h]); }
+  });
+}
 function fail_(m) { throw appError_('BAD_REQUEST', m); }
 function nhLoad_(user) { const s = nhState_(); s.user = nhWho_(user); return { data: s }; }
 /** Run ONCE from the editor. */
 function nhSetup() {
-  const lock = (sh) => { const p = sh.protect().setDescription('App data: only Rohit'); p.removeEditors(p.getEditors().filter(e => e.getEmail() !== NH_USERS[0][1])); if (p.canDomainEdit()) p.setDomainEdit(false); };
   if (!book_().getSheetByName(CFG.USERS)) {
     const sh = tab_(CFG.USERS, ['Name', 'Email', 'Role', 'Active (YES / NO)', 'Unit(s)']);
     NH_USERS.forEach(u => sh.appendRow([u[0], u[1], u[2], 'YES', SG.UNIT]));
     lock(sh);
   }
-  Object.keys(NH_TABS).forEach(n => { if (!book_().getSheetByName(n)) { const sh = tab_(n, NH_TABS[n]); sh.getRange('A:Q').setNumberFormat('@'); lock(sh); } });
+  nhTabs_();
   setup();
   [CFG.DEVICES, CFG.LOG, CFG.REMARKS].forEach(n => lock(book_().getSheetByName(n)));
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'warmCache').forEach(t => ScriptApp.deleteTrigger(t));
@@ -3690,8 +3699,9 @@ function nhSetup() {
   catch (e) { console.log('No request form linked to FORMDATA: ' + e.message); }
 }
 const NH_TABS = {
-  'NH WORK ORDERS': ['ID', 'Added', 'Added by', 'WO No', 'WO Date', 'Vendor', 'Work type', 'Description', 'Value', 'Payment stages', 'File', 'Stage data'],
-  'NH PAYMENTS': ['ID', 'Raised', 'Raised by', 'WO ID', 'Stage', 'Amount', 'Beneficiary', 'Account No', 'IFSC', 'Description', 'Document', 'Status', 'Decided by', 'Decided on', 'Remark', 'Paid on', 'Txn ref'],
+  'NH WORK ORDERS': ['ID', 'Added', 'Added by', 'WO No', 'WO Date', 'Vendor', 'Work type', 'Description', 'Value', 'Payment stages', 'File', 'Stage data', 'Item data', 'Advance %', 'Retention %', 'PO No', 'PO File'],
+  'NH BILLS': ['ID', 'Added', 'Added by', 'WO ID', 'Stage', 'Bill No', 'Bill date', 'Vendor', 'Amount', 'Advance adjusted', 'Retention', 'Net payable', 'File'],
+  'NH PAYMENTS': ['ID', 'Raised', 'Raised by', 'WO ID', 'Stage', 'Amount', 'Beneficiary', 'Account No', 'IFSC', 'Description', 'Document', 'Status', 'Decided by', 'Decided on', 'Remark', 'Paid on', 'Txn ref', 'Bill ID'],
   'NH FORM LINKS': ['Form timestamp', 'WO ID', 'Stage', 'Linked by'],
 };
 
@@ -3717,15 +3727,18 @@ const nhKey_ = v => String(v || '').toUpperCase().replace(/^\s*M\/S\.?/, '').rep
 function nhVendor_(name, names) { const k = nhKey_(name); return k ? names.find(n => nhKey_(n) === k) : ''; }
 
 function nhState_() {
+  nhTabs_();
   const names = vendors_(book_()).list.map(v => v[0]), vn = n => nhVendor_(n, names) || n;
-  const wos = nhRows_('NH WORK ORDERS').map(x => ({ id: x.r[0], no: x.r[3], date: x.r[4], vendor: vn(x.r[5]), type: x.r[6], desc: x.r[7], value: nhNum_(x.r[8]), file: x.r[10], stages: JSON.parse(x.r[11] || '[]') }));
-  const pays = nhRows_('NH PAYMENTS').map(x => ({ id: x.r[0], at: x.r[1], by: x.r[2], wo: x.r[3], stage: x.r[4], amount: nhNum_(x.r[5]), payee: vn(x.r[6]), account: x.r[7], ifsc: x.r[8], desc: x.r[9], doc: x.r[10], status: x.r[11], decidedBy: x.r[12], decidedOn: x.r[13], remark: x.r[14], paidOn: x.r[15], ref: x.r[16], row: x.row }));
+  const wos = nhRows_('NH WORK ORDERS').map(x => ({ id: x.r[0], no: x.r[3], date: x.r[4], vendor: vn(x.r[5]), type: x.r[6], desc: x.r[7], value: nhNum_(x.r[8]), file: x.r[10], stages: JSON.parse(x.r[11] || '[]'),
+    items: JSON.parse(x.r[12] || '[]'), adv: nhNum_(x.r[13]), ret: nhNum_(x.r[14]), po: x.r[15] || '', poFile: x.r[16] || '', row: x.row }));
+  const bills = nhRows_('NH BILLS').map(x => ({ id: x.r[0], wo: x.r[3], stage: x.r[4], no: x.r[5], date: x.r[6], amount: nhNum_(x.r[8]), advAdj: nhNum_(x.r[9]), retention: nhNum_(x.r[10]), net: nhNum_(x.r[11]), file: x.r[12] }));
+  const pays = nhRows_('NH PAYMENTS').map(x => ({ id: x.r[0], at: x.r[1], by: x.r[2], wo: x.r[3], stage: x.r[4], amount: nhNum_(x.r[5]), payee: vn(x.r[6]), account: x.r[7], ifsc: x.r[8], desc: x.r[9], doc: x.r[10], status: x.r[11], decidedBy: x.r[12], decidedOn: x.r[13], remark: x.r[14], paidOn: x.r[15], ref: x.r[16], bill: x.r[17] || '', row: x.row }));
   const links = {};
   nhRows_('NH FORM LINKS').forEach(x => links[x.r[0]] = { wo: x.r[1], stage: x.r[2] });
   const sh = SpreadsheetApp.openById(PAY_BOOK).getSheetByName('Form Responses 1');
   const form = sh.getDataRange().getDisplayValues().slice(1).filter(r => r[0] && r[2]).map(r => Object.assign(
     { key: r[0], amount: nhNum_(r[2]), date: r[3], payee: vn(r[4]), desc: r[7], ref: r[8], doc: r[13], status: r[25] || 'PENDING' }, links[r[0]] || { wo: '', stage: '' }));
-  return { vendors: names, wos: wos, pays: pays, form: form };
+  return { vendors: names, bills: bills, wos: wos, pays: pays, form: form };
 }
 
 // Money already asked for against a work order (app requests and linked Google Form payments).
@@ -3740,21 +3753,32 @@ function nhRoom_(s, woId, stage, amount) {
   if (nhUsed_(s, woId, stage) + amount > st.amount + 0.5) fail_('This is more than the balance of this stage.');
 }
 
-function nhReadWO_(user, req) {
+function nhAI_(user, req, prompt, props) {
   if (!nhWho_(user).raise) fail_('Not allowed.');
-  const file = req.text ? { text: 'Work order (from a file):\n' + String(req.text).slice(0, 60000) } : { inline_data: { mime_type: req.file.type, data: req.file.data } };
-  const prompt = 'This is a work order, quotation or purchase document for a hotel under construction. Read the work order number, date (dd-mm-yyyy), ' +
+  const file = req.text ? { text: 'Document (from a file):\n' + String(req.text).slice(0, 60000) } : { inline_data: { mime_type: req.file.type, data: req.file.data } };
+  return { data: geminiJson_([{ text: prompt }, file], { type: 'OBJECT', properties: props }, AI_CFG.MODELS) };
+}
+const NH_S = { type: 'STRING' }, NH_N = { type: 'NUMBER' };
+const nhList_ = props => ({ type: 'ARRAY', items: { type: 'OBJECT', properties: props } });
+function nhReadWO_(user, req) {
+  return nhAI_(user, req, 'This is a work order, quotation or purchase document for a hotel under construction. Read the work order number, date (dd-mm-yyyy), ' +
     'vendor (the supplier or contractor, not the hotel), vendor address and phone, type of work (MEP, Interior, Civil or other), a short description, ' +
-    'total value in rupees including tax, and the payment stages from the payment terms with the rupee amount of each. Leave empty what is not there.';
-  const S = { type: 'STRING' }, N = { type: 'NUMBER' };
-  return { data: geminiJson_([{ text: prompt }, file], { type: 'OBJECT', properties: { no: S, date: S, vendor: S, address: S, phone: S, type: S, desc: S, value: N,
-    stages: { type: 'ARRAY', items: { type: 'OBJECT', properties: { name: S, amount: N } } } } }, AI_CFG.MODELS) };
+    'total value in rupees including tax, every item line (item, qty, uom, rate before tax, tax %), the payment stages from the payment terms with the ' +
+    'rupee amount of each, the advance percentage and the retention percentage held from each running bill (0 if none). Leave empty what is not there.',
+    { no: NH_S, date: NH_S, vendor: NH_S, address: NH_S, phone: NH_S, type: NH_S, desc: NH_S, value: NH_N, adv: NH_N, ret: NH_N,
+      items: nhList_({ item: NH_S, qty: NH_N, uom: NH_S, rate: NH_N, tax: NH_N }), stages: nhList_({ name: NH_S, amount: NH_N }) });
+}
+function nhReadBill_(user, req) {
+  return nhAI_(user, req, 'This is a contractor running bill, tax invoice or proforma. Read the bill number, bill date (dd-mm-yyyy), the vendor who issued it, ' +
+    'and the total amount of THIS bill in rupees including tax (not the cumulative total). Leave empty what is not there.',
+    { no: NH_S, date: NH_S, vendor: NH_S, amount: NH_N });
 }
 
 function nhSaveWO_(user, req) {
   const u = nhWho_(user);
   if (!u.raise) fail_('Not allowed.');
   const w = req.wo, value = nhNum_(w.value);
+  if (nhText_(w.no) && nhState_().wos.some(x => x.no === nhText_(w.no) && nhKey_(x.vendor) === nhKey_(w.vendor))) fail_('This work order is already saved.');
   const stages = (w.stages || []).map(x => ({ name: nhText_(x.name), amount: nhNum_(x.amount) })).filter(x => x.name && x.amount > 0);
   if (!w.vendor || !(value > 0) || !stages.length) fail_('Vendor, value and at least one payment stage are needed.');
   if (stages.reduce((t, x) => t + x.amount, 0) > value + 0.5) fail_('The stages add up to more than the work order value.');
@@ -3763,7 +3787,44 @@ function nhSaveWO_(user, req) {
   if (w.no && nhRows_('NH WORK ORDERS').some(x => x.r[3] === nhText_(w.no) && nhKey_(x.r[5]) === nhKey_(vendor))) fail_('This work order is already added.');
   if (!known) book_().getSheetByName(PO_CFG.VENDORS).appendRow([new Date(), vendor, nhText_(w.address), nhText_(w.phone), '', nhText_(w.type)]);
   nhTab_('NH WORK ORDERS').appendRow(['WO-' + Date.now(), nhNow_(), u.email, nhText_(w.no), nhText_(w.date), vendor, nhText_(w.type), nhText_(w.desc), String(value),
-    stages.map(x => x.name + ': ' + x.amount).join('; '), nhFile_(req.file), JSON.stringify(stages)]);
+    stages.map(x => x.name + ': ' + x.amount).join('; '), nhFile_(req.file), JSON.stringify(stages),
+    JSON.stringify((w.items || []).slice(0, PO_CFG.MAX_LINES).map(x => ({ item: nhText_(x.item), qty: nhNum_(x.qty), uom: nhText_(x.uom), rate: nhNum_(x.rate), tax: nhNum_(x.tax) })).filter(x => x.item)),
+    String(nhNum_(w.adv)), String(nhNum_(w.ret)), '', '']);
+  try { nhPO_(nhState_().wos.pop()); } catch (e) { console.warn('PO not made: ' + e); }   // the work order is saved; the card has a Make PO button
+}
+
+/** The PO for a work order, made with the same PO document as other purchases. */
+function nhPO_(w) {
+  if (w.po) return;
+  const no = 'SGL/WO/PO/' + ('00' + (nhRows_('NH WORK ORDERS').filter(x => x.r[15]).length + 1)).slice(-3);
+  const v = vendors_(book_()).list.find(x => nhKey_(x[0]) === nhKey_(w.vendor)) || [w.vendor, '', ''];
+  let lines = w.items.map(x => ({ orderNo: '', item: x.item, qty: x.qty, uom: x.uom, price: x.rate, tax: x.tax, total: x.qty * x.rate * (1 + x.tax / 100) }));
+  if (Math.abs(lines.reduce((t, l) => t + l.total, 0) - w.value) > 10)   // items do not add up: one line for the whole work
+    lines = [{ orderNo: '', item: w.desc || w.type || 'Work', qty: 1, uom: 'Job', price: w.value, tax: 0, total: w.value }];
+  lines.forEach((l, i) => l.orderNo = String(i + 1));
+  const link = poPdf_({ poNo: no, date: new Date(), hotel: SG_HOTEL, billToHotel: SG_HOTEL, vendor: v, vendorEmail: vendorEmailOf_(v[0]), days: '', lines: lines,
+    total: w.value, subtotal: w.value, discountAmt: 0, terms: '', note: 'Against work order ' + w.no + ' ' + w.date + '. Payment: ' + w.stages.map(x => x.name + ' ' + x.amount).join(', ') });
+  nhTab_('NH WORK ORDERS').getRange(w.row, 16, 1, 2).setValues([[no, link]]);
+}
+function nhMakePO_(user, req) {
+  if (!nhWho_(user).raise) fail_('Not allowed.');
+  nhPO_(nhState_().wos.find(w => w.id === req.id) || fail_('Work order not found.'));
+}
+
+/** A running bill against a work order payment stage. */
+function nhSaveBill_(user, req) {
+  const u = nhWho_(user);
+  if (!u.raise) fail_('Not allowed.');
+  const b = req.bill, amount = nhNum_(b.amount), advAdj = nhNum_(b.advAdj), retention = nhNum_(b.retention), no = nhText_(b.no), s = nhState_();
+  const wo = s.wos.find(w => w.id === b.wo) || fail_('Work order not found.');
+  if (!no || !(amount > 0)) fail_('Bill number and amount are needed.');
+  if (!wo.stages.some(x => x.name === b.stage)) fail_('Payment stage not found.');
+  if (advAdj < 0 || retention < 0 || advAdj + retention > amount) fail_('Please check the advance and retention amounts.');
+  const old = s.bills.filter(x => x.wo === wo.id);
+  if (old.some(x => x.no === no)) fail_('This bill is already added.');
+  if (old.reduce((t, x) => t + x.amount, 0) + amount > wo.value + 0.5) fail_('Bills would be more than the work order value.');
+  nhTab_('NH BILLS').appendRow(['BL-' + Date.now(), nhNow_(), u.email, wo.id, b.stage, no, nhText_(b.date), wo.vendor, String(amount), String(advAdj),
+    String(retention), String(amount - advAdj - retention), nhFile_(req.file)]);
 }
 
 function nhRaise_(user, req) {
@@ -3772,10 +3833,16 @@ function nhRaise_(user, req) {
   const p = req.pay, amount = nhNum_(p.amount);
   if (!(amount > 0)) fail_('Amount is needed.');
   const s = nhState_();
-  nhRoom_(s, p.wo, p.stage, amount);
+  const bill = p.bill ? s.bills.find(x => x.id === p.bill && x.wo === p.wo) || fail_('Bill not found.') : null;
+  if (bill) {
+    const asked = s.pays.filter(x => x.bill === bill.id && !/REJECT/i.test(x.status)).reduce((t, x) => t + x.amount, 0);
+    if (asked + amount > bill.net + 0.5) fail_('This is more than the balance of this bill.');
+    if (nhUsed_(s, p.wo) + amount > s.wos.find(w => w.id === p.wo).value + 0.5) fail_('This is more than the work order balance.');
+    p.stage = bill.stage;
+  } else nhRoom_(s, p.wo, p.stage, amount);
   const payee = s.wos.find(w => w.id === p.wo).vendor;
   nhTab_('NH PAYMENTS').appendRow(['PR-' + Date.now(), nhNow_(), u.email, p.wo, p.stage, String(amount), payee, nhText_(p.account),
-    nhText_(p.ifsc).toUpperCase(), nhText_(p.desc), nhFile_(req.file), 'PENDING', '', '', '', '', '']);
+    nhText_(p.ifsc).toUpperCase(), nhText_(p.desc), nhFile_(req.file), 'PENDING', '', '', '', '', '', bill ? bill.id : '']);
 }
 
 function nhPay_(id) { return nhState_().pays.find(p => p.id === id) || fail_('Request not found.'); }

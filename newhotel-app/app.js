@@ -51,7 +51,7 @@ async function api(action, data = {}) {
   const write = WRITE_ACTIONS.includes(action) && action !== 'register';
   const body = JSON.stringify({ action, idToken: state.idToken, ...(state.viewAs && action !== 'register' ? { viewAs: state.viewAs } : {}),
     ...(write ? { requestId: newId() } : {}), ...data });
-  const limit = action === 'statementCheck' || action === 'storeRaise' ? 330000 : write || action === 'rateCompare' || action === 'taskRead' || action === 'nhReadWO' ? 120000 : 45000;   // AI reading many statements takes minutes
+  const limit = action === 'statementCheck' || action === 'storeRaise' ? 330000 : write || action === 'rateCompare' || action === 'taskRead' || action === 'nhReadWO' || action === 'nhReadBill' ? 120000 : 45000;   // AI reading many statements takes minutes
   let lastErr = null;
   const tries = action === 'statementCheck' ? 1 : write ? 7 : 2, waits = [1500, 3000, 5000, 8000, 12000, 20000];   // a save keeps trying ~50 s (same requestId: never done twice)
   for (let attempt = 0; attempt < tries; attempt++) {   // never re-send a statement check (it would use the AI limit twice)
