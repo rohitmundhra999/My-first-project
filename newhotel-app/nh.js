@@ -29,9 +29,9 @@ function nh_card(w) {
   const bills = S.bills.filter(b => b.wo === w.id), paid = nh_paid(w.id);
   const asked = id => nh_all().filter(p => p.bill === id && nh_live(p));
   return `<div class="card"><b>${nh_esc(w.vendor)}</b> · ${nh_esc(w.type)}<br>${nh_esc(w.no)} ${nh_esc(w.date)} ${nh_link(w.file, 'View work order')}<br>${nh_esc(w.desc)}
-    <p>${w.po ? `PO ${nh_esc(w.po)} ${nh_link(w.poFile, 'View PO')}` : S.user.raise ? `<button onclick="nh_act('nhMakePO',{id:'${w.id}'})">Make PO</button>` : 'PO not made'}</p>
+    <p>${w.po ? `PO ${nh_esc(w.po)} ${nh_link(w.poFile, 'View PO')}` : S.user.raise ? `<button onclick="nh_woForm('${w.id}')">Edit</button> <button onclick="nh_act('nhMakePO',{id:'${w.id}'})">Make PO</button>` : 'PO not made'}</p>
     ${nh_table(['Order value', 'Billed', 'Advance adjusted', 'Retention', 'Paid', 'Balance'], [[w.value, nh_sum(bills, 'amount'), nh_sum(bills, 'advAdj'), nh_sum(bills, 'retention'), paid, w.value - paid]])}
-    ${w.items.length ? '<p>Items</p>' + nh_table(['Item', 'Qty', 'Rate', 'Tax %', 'Amount'], w.items.map(i => [nh_esc(i.item), nh_esc(i.qty + ' ' + i.uom), i.rate, nh_esc(i.tax), Math.round(i.qty * i.rate * (1 + i.tax / 100))])) : ''}
+    ${nh_layout(w.layout, w.items, w.value)}
     <p>Payment stages</p>${nh_table(['Stage', 'Amount', 'Billed', 'Requested', 'Balance'], w.stages.map(s => [nh_esc(s.name), s.amount, nh_sum(bills.filter(b => b.stage === s.name), 'amount'), nh_used(w.id, s.name), s.amount - nh_used(w.id, s.name)]))}
     <p>Running bills</p>${bills.length ? nh_table(['Bill', 'Stage', 'Amount', 'Net payable', 'Payment'], bills.map(b => {
       const p = asked(b.id), left = b.net - nh_sum(p, 'amount');
@@ -115,28 +115,71 @@ const NH_VIEWS = {
 let nh_woFile = null;
 const nh_field = (id, label, type = 'text') => `<label>${label}<input id="${id}" type="${type}"></label>`;
 const nh_stageRow = (s = {}) => `<div class="row stage"><input placeholder="Stage (e.g. Advance)" value="${nh_esc(s.name)}"><input placeholder="Amount ₹" inputmode="decimal" value="${nh_esc(s.amount)}"></div>`;
-function nh_woForm() {
-  nh_woFile = null; nh_items = [];
-  document.getElementById('form').innerHTML = `<div class="card"><label>Upload work order (PDF, Excel, Word or photo)<input type="file" accept="${NH_ACCEPT}" onchange="nh_readWO(this)"></label>
+// Each work order is shown the way it is written: its own facts, columns, conditions and warnings. Totals are worked out here, not taken from the AI.
+function nh_layout(l = {}, items = [], value = 0) {
+  const list = a => `<ul>${a.map(x => `<li>${nh_esc(x)}</li>`).join('')}</ul>`, fold = (t, h, open) => `<details${open ? ' open' : ''}><summary><b>${t}</b></summary>${h}</details>`;
+  const paise = n => Math.round(n * 100) / 100;
+  const calc = items.map(i => { const basic = paise((Number(i.qty) || 0) * (Number(i.rate) || 0)), tax = paise(basic * (Number(i.tax) || 0) / 100); return { i, basic, tax, total: paise(basic + tax) }; });
+  const total = paise(nh_sum(calc, 'total')), diff = paise((Number(value) || 0) - total);
+  return (l.warnings?.length ? `<div style="border:2px solid #c62828;color:#c62828;border-radius:8px;padding:4px 10px;margin:8px 0"><b>Check before PO or payment (${l.warnings.length})</b>${list(l.warnings)}</div>` : '') +
+    (l.facts?.length ? fold('Particulars', nh_table(['', ''], l.facts.map(f => [nh_esc(f.label), nh_esc(f.value)]))) : '') +
+    (l.rows?.length ? fold('Schedule as in the work order', nh_table((l.columns || []).map(nh_esc), l.rows.map(r => (r.cells || []).map(nh_esc))), true) : '') +
+    (calc.length ? fold('Calculation check', nh_table(['Item', 'Qty', 'Rate', 'Basic', 'Tax', 'Total'],
+      calc.map(c => [nh_esc(c.i.item), nh_esc(`${c.i.qty || ''} ${c.i.uom || ''}`), Number(c.i.rate) || 0, c.basic, c.tax, c.total])
+        .concat([['<b>Total</b>', '', '', paise(nh_sum(calc, 'basic')), paise(nh_sum(calc, 'tax')), total]])) +
+      `<p${Math.abs(diff) > 1 ? ' style="color:#c62828"' : ''}>${Math.abs(diff) > 1 ? `Does not match: work order value ${nh_rs(value)}, items add up to ${nh_rs(total)}, difference ${nh_rs(diff)}.` : `Items add up to the work order value ${nh_rs(value)}.`}</p>`) : '') +
+    (l.terms || []).map(t => fold(nh_esc(t.title), list(t.points || []))).join('') +
+    (l.checklist?.length ? fold('Needed with each running bill', list(l.checklist)) : '');
+}
+let nh_editId = '', nh_lay = {};
+// The open form is kept on this device until it is saved, so closing the app does not lose it.
+const nh_store = (mode, run) => new Promise((res, rej) => {
+  const o = indexedDB.open('nh_backup', 1);
+  o.onupgradeneeded = () => o.result.createObjectStore('s');
+  o.onerror = () => rej(o.error);
+  o.onsuccess = () => { const t = o.result.transaction('s', mode), q = run(t.objectStore('s')); t.oncomplete = () => res(q.result); t.onerror = () => rej(t.error); };
+});
+const nh_formData = () => ({ ...Object.fromEntries(NH_WO.map(k => [k, nh_val(k)])), items: nh_items, layout: nh_lay,
+  stages: [...document.querySelectorAll('.stage')].map(d => ({ name: d.children[0].value, amount: d.children[1].value })) });
+const nh_keep = () => nh_store('readwrite', s => s.put({ id: nh_editId, wo: nh_formData(), file: nh_woFile }, 'draft'));
+function nh_fill(w) {
+  NH_WO.forEach(k => document.getElementById(k).value = w[k] || '');
+  if (w.stages?.length) document.getElementById('stages').innerHTML = w.stages.map(nh_stageRow).join('');
+  nh_items = w.items || [];
+  nh_lay = w.layout || {};
+  nh_preview();
+}
+const nh_preview = () => document.getElementById('items').innerHTML = nh_layout(nh_lay, nh_items, Number(nh_val('value').replace(/[^\d.]/g, '')) || 0);
+async function nh_woForm(id = '') {
+  nh_woFile = null; nh_items = []; nh_lay = {}; nh_editId = id;
+  document.getElementById('form').innerHTML = `<div class="card" id="woForm"><label>Upload work order (PDF, Excel, Word or photo)<input type="file" accept="${NH_ACCEPT}" onchange="nh_readWO(this)"></label>
     ${nh_field('no', 'Work order no.')}${nh_field('date', 'Date')}<label>Vendor<input id="vendor" list="vendors"></label><datalist id="vendors">${S.vendors.map(v => `<option value="${nh_esc(v)}">`).join('')}</datalist>${nh_field('address', 'Vendor address (new vendor)')}${nh_field('phone', 'Vendor phone (new vendor)')}<label>Work type<input id="type" list="types"></label><datalist id="types"><option>MEP<option>Interior<option>Civil</datalist>
     ${nh_field('desc', 'Description')}${nh_field('value', 'Total value ₹')}${nh_field('adv', 'Advance %')}${nh_field('ret', 'Retention %')}<div id="items"></div><p>Payment stages</p><div id="stages">${nh_stageRow()}${nh_stageRow()}</div>
-    <p><button onclick="document.getElementById('stages').insertAdjacentHTML('beforeend', nh_stageRow())">+ Stage</button> <button onclick="nh_saveWO()">Save and make PO</button> ${nh_close}</p></div>`;
+    <p><button onclick="document.getElementById('stages').insertAdjacentHTML('beforeend', nh_stageRow())">+ Stage</button> <button onclick="nh_saveWO(true)">Save draft</button> <button onclick="nh_saveWO()">Save and make PO</button> ${nh_close}</p></div>`;
+  document.getElementById('woForm').oninput = nh_keep;
+  if (id) {
+    const w = S.wos.find(x => x.id === id);
+    nh_fill({ ...w, address: w.layout.address, phone: w.layout.phone });
+    document.getElementById('form').scrollIntoView();
+  } else {
+    const kept = await nh_store('readonly', s => s.get('draft'));
+    if (kept?.wo) { nh_editId = kept.id; nh_woFile = kept.file; nh_fill(kept.wo); nhMsg('Your unsaved work order is back' + (kept.file ? ' (file attached: ' + kept.file.name + ')' : '') + '.'); }
+  }
 }
 async function nh_readWO(input) {
   const { data: w } = await nh_read('nhReadWO', input);
   if (!w) return;
-  NH_WO.forEach(k => document.getElementById(k).value = w[k] || '');
-  if (w.stages?.length) document.getElementById('stages').innerHTML = w.stages.map(nh_stageRow).join('');
-  nh_items = w.items || [];
-  document.getElementById('items').innerHTML = nh_items.length ? '<p>Items read</p>' + nh_table(['Item', 'Qty', 'Rate', 'Tax %'], nh_items.map(i => [nh_esc(i.item), nh_esc(`${i.qty || ''} ${i.uom || ''}`), Number(i.rate) || 0, nh_esc(i.tax || 0)])) : '';
+  const { facts, columns, rows, terms, checklist, warnings } = w;
+  nh_fill({ ...w, layout: { facts, columns, rows, terms, checklist, warnings } });
+  await nh_keep();
 }
 const NH_WO = ['no', 'date', 'vendor', 'address', 'phone', 'type', 'desc', 'value', 'adv', 'ret'];
 let nh_items = [];
-function nh_saveWO() {
-  const wo = Object.fromEntries(NH_WO.map(k => [k, nh_val(k)]));
-  wo.items = nh_items;
-  wo.stages = [...document.querySelectorAll('.stage')].map(d => ({ name: d.children[0].value, amount: d.children[1].value }));
-  nh_act('nhSaveWO', { wo, file: nh_woFile });
+async function nh_saveWO(draft) {
+  if (!draft && nh_lay.warnings?.length && !confirm(`${nh_lay.warnings.length} points in this work order are not settled. Make the PO anyway?`)) return;
+  await nh_keep();
+  await nh_act('nhSaveWO', { wo: nh_formData(), id: nh_editId, draft: !!draft, file: nh_woFile });
+  if (!document.getElementById('woForm')) await nh_store('readwrite', s => s.delete('draft'));
 }
 function nh_payForm(billId) {
   if (!S.wos.length) return nhMsg('Add a work order first.');

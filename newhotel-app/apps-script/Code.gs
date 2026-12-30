@@ -3699,7 +3699,7 @@ function nhSetup() {
   catch (e) { console.log('No request form linked to FORMDATA: ' + e.message); }
 }
 const NH_TABS = {
-  'NH WORK ORDERS': ['ID', 'Added', 'Added by', 'WO No', 'WO Date', 'Vendor', 'Work type', 'Description', 'Value', 'Payment stages', 'File', 'Stage data', 'Item data', 'Advance %', 'Retention %', 'PO No', 'PO File'],
+  'NH WORK ORDERS': ['ID', 'Added', 'Added by', 'WO No', 'WO Date', 'Vendor', 'Work type', 'Description', 'Value', 'Payment stages', 'File', 'Stage data', 'Item data', 'Advance %', 'Retention %', 'PO No', 'PO File', 'Layout data'],
   'NH BILLS': ['ID', 'Added', 'Added by', 'WO ID', 'Stage', 'Bill No', 'Bill date', 'Vendor', 'Amount', 'Advance adjusted', 'Retention', 'Net payable', 'File'],
   'NH PAYMENTS': ['ID', 'Raised', 'Raised by', 'WO ID', 'Stage', 'Amount', 'Beneficiary', 'Account No', 'IFSC', 'Description', 'Document', 'Status', 'Decided by', 'Decided on', 'Remark', 'Paid on', 'Txn ref', 'Bill ID'],
   'NH FORM LINKS': ['Form timestamp', 'WO ID', 'Stage', 'Linked by'],
@@ -3730,7 +3730,7 @@ function nhState_() {
   nhTabs_();
   const names = vendors_(book_()).list.map(v => v[0]), vn = n => nhVendor_(n, names) || n;
   const wos = nhRows_('NH WORK ORDERS').map(x => ({ id: x.r[0], no: x.r[3], date: x.r[4], vendor: vn(x.r[5]), type: x.r[6], desc: x.r[7], value: nhNum_(x.r[8]), file: x.r[10], stages: JSON.parse(x.r[11] || '[]'),
-    items: JSON.parse(x.r[12] || '[]'), adv: nhNum_(x.r[13]), ret: nhNum_(x.r[14]), po: x.r[15] || '', poFile: x.r[16] || '', row: x.row }));
+    items: JSON.parse(x.r[12] || '[]'), adv: nhNum_(x.r[13]), ret: nhNum_(x.r[14]), po: x.r[15] || '', poFile: x.r[16] || '', layout: JSON.parse(x.r[17] || '{}'), row: x.row }));
   const bills = nhRows_('NH BILLS').map(x => ({ id: x.r[0], wo: x.r[3], stage: x.r[4], no: x.r[5], date: x.r[6], amount: nhNum_(x.r[8]), advAdj: nhNum_(x.r[9]), retention: nhNum_(x.r[10]), net: nhNum_(x.r[11]), file: x.r[12] }));
   const pays = nhRows_('NH PAYMENTS').map(x => ({ id: x.r[0], at: x.r[1], by: x.r[2], wo: x.r[3], stage: x.r[4], amount: nhNum_(x.r[5]), payee: vn(x.r[6]), account: x.r[7], ifsc: x.r[8], desc: x.r[9], doc: x.r[10], status: x.r[11], decidedBy: x.r[12], decidedOn: x.r[13], remark: x.r[14], paidOn: x.r[15], ref: x.r[16], bill: x.r[17] || '', row: x.row }));
   const links = {};
@@ -3760,13 +3760,20 @@ function nhAI_(user, req, prompt, props) {
 }
 const NH_S = { type: 'STRING' }, NH_N = { type: 'NUMBER' };
 const nhList_ = props => ({ type: 'ARRAY', items: { type: 'OBJECT', properties: props } });
+const NH_A = { type: 'ARRAY', items: NH_S };
 function nhReadWO_(user, req) {
   return nhAI_(user, req, 'This is a work order, quotation or purchase document for a hotel under construction. Read the work order number, date (dd-mm-yyyy), ' +
     'vendor (the supplier or contractor, not the hotel), vendor address and phone, type of work (MEP, Interior, Civil or other), a short description, ' +
     'total value in rupees including tax, every item line (item, qty, uom, rate before tax, tax %), the payment stages from the payment terms with the ' +
-    'rupee amount of each, the advance percentage and the retention percentage held from each running bill (0 if none). Leave empty what is not there.',
+    'rupee amount of each (including tax), the advance percentage and the retention percentage held from each running bill (0 if none). Leave empty what is not there. ' +
+    'Every work order is laid out differently, so also report this one as it is written, reading every page line by line: facts = the key particulars it states ' +
+    '(GSTIN, PAN, project, site, start date, completion date and so on); columns and rows = its item schedule with ITS OWN column headings, order, units and section headings; ' +
+    'terms = its conditions under its own headings, each point short, with every figure, limit and condition kept; checklist = what it requires before a running bill is paid; ' +
+    'warnings = every contradiction (the same thing stated two ways, quote both), impossible date, wrong arithmetic, blank field, missing signature or name spelt differently. ' +
+    'If advance or retention is stated two ways, return 0 for it and say so in warnings. Never guess.',
     { no: NH_S, date: NH_S, vendor: NH_S, address: NH_S, phone: NH_S, type: NH_S, desc: NH_S, value: NH_N, adv: NH_N, ret: NH_N,
-      items: nhList_({ item: NH_S, qty: NH_N, uom: NH_S, rate: NH_N, tax: NH_N }), stages: nhList_({ name: NH_S, amount: NH_N }) });
+      items: nhList_({ item: NH_S, qty: NH_N, uom: NH_S, rate: NH_N, tax: NH_N }), stages: nhList_({ name: NH_S, amount: NH_N }),
+      facts: nhList_({ label: NH_S, value: NH_S }), columns: NH_A, rows: nhList_({ cells: NH_A }), terms: nhList_({ title: NH_S, points: NH_A }), checklist: NH_A, warnings: NH_A });
 }
 function nhReadBill_(user, req) {
   return nhAI_(user, req, 'This is a contractor running bill, tax invoice or proforma. Read the bill number, bill date (dd-mm-yyyy), the vendor who issued it, ' +
@@ -3778,24 +3785,32 @@ function nhSaveWO_(user, req) {
   const u = nhWho_(user);
   if (!u.raise) fail_('Not allowed.');
   const w = req.wo, value = nhNum_(w.value);
-  if (nhText_(w.no) && nhState_().wos.some(x => x.no === nhText_(w.no) && nhKey_(x.vendor) === nhKey_(w.vendor))) fail_('This work order is already saved.');
+  const s = nhState_(), old = req.id ? s.wos.find(x => x.id === req.id) || fail_('Work order not found.') : null;
+  if (old && (old.po || s.bills.some(b => b.wo === old.id) || s.pays.concat(s.form).some(p => p.wo === old.id))) fail_('This work order can no longer be edited.');
   const stages = (w.stages || []).map(x => ({ name: nhText_(x.name), amount: nhNum_(x.amount) })).filter(x => x.name && x.amount > 0);
-  if (!w.vendor || !(value > 0) || !stages.length) fail_('Vendor, value and at least one payment stage are needed.');
+  if (!w.vendor || !(value > 0)) fail_('Vendor and value are needed.');
+  if (!req.draft && !stages.length) fail_('At least one payment stage is needed to make the PO.');
   if (stages.reduce((t, x) => t + x.amount, 0) > value + 0.5) fail_('The stages add up to more than the work order value.');
   if (new Set(stages.map(x => x.name)).size !== stages.length) fail_('Two stages have the same name.');
   const typed = nhText_(String(w.vendor).replace(/\s+/g, ' ')), known = nhVendor_(typed, vendors_(book_()).list.map(v => v[0])), vendor = known || typed;
-  if (w.no && nhRows_('NH WORK ORDERS').some(x => x.r[3] === nhText_(w.no) && nhKey_(x.r[5]) === nhKey_(vendor))) fail_('This work order is already added.');
-  if (!known) book_().getSheetByName(PO_CFG.VENDORS).appendRow([new Date(), vendor, nhText_(w.address), nhText_(w.phone), '', nhText_(w.type)]);
-  nhTab_('NH WORK ORDERS').appendRow(['WO-' + Date.now(), nhNow_(), u.email, nhText_(w.no), nhText_(w.date), vendor, nhText_(w.type), nhText_(w.desc), String(value),
-    stages.map(x => x.name + ': ' + x.amount).join('; '), nhFile_(req.file), JSON.stringify(stages),
+  if (nhText_(w.no) && s.wos.some(x => x.id !== req.id && x.no === nhText_(w.no) && nhKey_(x.vendor) === nhKey_(vendor))) fail_('This work order is already saved.');
+  const layout = JSON.stringify(Object.assign({}, w.layout, { address: nhText_(w.address), phone: nhText_(w.phone) }));
+  if (layout.length > 49000) fail_('This work order has too much text to save. Please tell Rohit.');
+  const id = old ? old.id : 'WO-' + Date.now(), row = [id, nhNow_(), u.email, nhText_(w.no), nhText_(w.date), vendor, nhText_(w.type), nhText_(w.desc), String(value),
+    stages.map(x => x.name + ': ' + x.amount).join('; '), req.file ? nhFile_(req.file) : (old ? old.file : ''), JSON.stringify(stages),
     JSON.stringify((w.items || []).slice(0, PO_CFG.MAX_LINES).map(x => ({ item: nhText_(x.item), qty: nhNum_(x.qty), uom: nhText_(x.uom), rate: nhNum_(x.rate), tax: nhNum_(x.tax) })).filter(x => x.item)),
-    String(nhNum_(w.adv)), String(nhNum_(w.ret)), '', '']);
-  try { nhPO_(nhState_().wos.pop()); } catch (e) { console.warn('PO not made: ' + e); }   // the work order is saved; the card has a Make PO button
+    String(nhNum_(w.adv)), String(nhNum_(w.ret)), '', '', layout];
+  if (old) nhTab_('NH WORK ORDERS').getRange(old.row, 1, 1, row.length).setValues([row]);
+  else nhTab_('NH WORK ORDERS').appendRow(row);
+  if (req.draft) return;
+  try { nhPO_(nhState_().wos.find(x => x.id === id)); } catch (e) { console.warn('PO not made: ' + e); }   // the work order is saved; the card has a Make PO button
 }
 
 /** The PO for a work order, made with the same PO document as other purchases. */
 function nhPO_(w) {
   if (w.po) return;
+  if (!w.stages.length) fail_('Add the payment stages first.');
+  if (!nhVendor_(w.vendor, vendors_(book_()).list.map(v => v[0]))) book_().getSheetByName(PO_CFG.VENDORS).appendRow([new Date(), w.vendor, w.layout.address || '', w.layout.phone || '', '', w.type]);
   const no = 'SGL/WO/PO/' + ('00' + (nhRows_('NH WORK ORDERS').filter(x => x.r[15]).length + 1)).slice(-3);
   const v = vendors_(book_()).list.find(x => nhKey_(x[0]) === nhKey_(w.vendor)) || [w.vendor, '', ''];
   let lines = w.items.map(x => ({ orderNo: '', item: x.item, qty: x.qty, uom: x.uom, price: x.rate, tax: x.tax, total: x.qty * x.rate * (1 + x.tax / 100) }));
