@@ -3683,6 +3683,7 @@ function taskRead_(user, req, realUser) {
 // ======================= APP USAGE: who opened the app and checked invoices =======================
 const USAGE_TAB = 'APP USAGE';
 const USAGE_TO = 'rohit@summithotels.in';
+const USAGE_SKIP = ['sneha.singhal', 'snehasinghal', 'vivek.jha', 'vivekjha', 'yogesh.sha', 'yogeshsha'].map(n => n + '@summithotels.in');   // left out of the report
 
 function usageSheet_() {
   const b = book_();
@@ -3714,7 +3715,7 @@ function usageReport() {
   const fmt = d => Utilities.formatDate(d, 'Asia/Kolkata', 'dd MMM yyyy');
   const users = activeUsers_(true);
   const listed = prop_('USAGE_EMAILS', '').toLowerCase().split(/[\s,;]+/).filter(Boolean);
-  const emails = listed.length ? listed : users.filter(u => u.isViewer).map(u => u.email);
+  const emails = (listed.length ? listed : users.filter(u => u.isViewer).map(u => u.email)).filter(e => USAGE_SKIP.indexOf(e) === -1);
   const list = emails.map(email => {
     const u = users.find(x => x.email === email);
     const all = rows.filter(r => String(r[1]).toLowerCase() === email);
