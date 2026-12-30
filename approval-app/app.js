@@ -20,6 +20,14 @@ const STATUSES = ['Approved', 'Rejected', 'On Hold', 'Withdrawn'];
 const stLabel = (x) => (x === 'Approved' ? 'Approved but PO not raised' : x === 'Pending' ? 'Pending: no action yet' : x);
 const REMARK_MAX_WORDS = 10;
 const WRITE_ACTIONS = ['assign', 'decide', 'hoDecide', 'register', 'storeRaise', 'storeReceive', 'storeInvoice', 'sgDecide', 'makePO', 'unitPhoneSave', 'editItem', 'goodsSave', 'poCancel', 'poUncancel', 'taskSave'];
+// Usage log for the Monday report: once a day per person, event and unit. Admin's "View app as" is not counted.
+function logUse(ev, unit = '') {
+  if (!state.idToken || state.viewAs) return;
+  const k = `use.${(jwtPayload(state.idToken) || {}).email}.${ev}.${unit}.${new Date().toDateString()}`;
+  if (store.get(k)) return;
+  store.set(k, '1');
+  api('usage', { ev, unit }).catch(() => store.del(k));
+}
 /** Preview that may not change anything (LIVE). In TRIAL the admin can act as the person ("actAs"). */
 const readOnly = () => !!(state.me && state.me.preview && !state.me.actAs);
 
@@ -211,6 +219,7 @@ function setupChrome() {
   setupViewAs();
 }
 function startApp(withMe) {
+  logUse('open');
   setupChrome();
   show('app');
   render();
@@ -856,6 +865,7 @@ async function stmtReport(fmt, share) {
 async function download(which, fmt, share) {
   if (which === 'stm' && fmt !== 'png') return stmtReport(fmt, share);
   const d = exportData(which);
+  if (d.body.length && (which === 'inv' || which === 'myinv')) logUse('download', which === 'inv' ? IF.unit : state.store.unit);
   if (!d.body.length) return toast('Nothing to ' + (share ? 'share' : 'download') + ': no lines match these filters.', true);
   toast(`Preparing ${fmt === 'xlsx' ? 'Excel' : fmt === 'png' ? 'snapshot' : 'PDF'}…`);
   if (fmt === 'png') return snapshotTable(d.title, d.filters + ' · ' + d.body.length + ' rows', d.pdfCols.map((i) => d.head[i]), d.body.map((r) => d.pdfCols.map((i) => (i === d.money ? inr(r[i]) : r[i]))), d.file + '.png');
@@ -2658,6 +2668,7 @@ function fileBtns(link, label, name) {
 }
 function renderInvoices() {
   if (!state.irep) { $('iBody').innerHTML = '<p class="empty">Loading invoices…</p>'; if (!IF.loading) { IF.loading = true; loadInvoices().finally(() => (IF.loading = false)); } return; }
+  if (vOn('inv')) logUse('invoices', IF.unit);
   const all = state.irep.rows, V = state.irep.vendors || {};
   const vendors = [...new Set(all.filter((r) => !IF.unit || r.u === IF.unit).map((r) => r.v).filter(Boolean))].sort((a, b) => a.localeCompare(b));   // only vendors with an invoice in the chosen unit
   if (IF.vendor && !vendors.includes(IF.vendor)) { IF.vendor = ''; IF.vtext = ''; IF.stmt = null; }   // picked vendor has no invoice in this unit
@@ -2924,6 +2935,7 @@ function checkUpdate() {
 }
 setInterval(checkUpdate, 60000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && state.me) logUse('open'); });
 // Keep the list fresh while the app is open; reload when it comes back to the front.
 setInterval(() => { if (document.visibilityState === 'visible' && state.me && !state.busy) refresh(); }, 20000);   // every 20 s while the app is on screen (the server answers "no change" quickly)
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && state.me && !state.busy) refresh(); });
