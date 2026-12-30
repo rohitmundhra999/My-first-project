@@ -817,7 +817,7 @@ async function stmtReport(fmt, share) {
     return XLSX.writeFile(wb, file + '.xlsx');
   }
   const { jsPDF } = window.jspdf, doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
-  const M = [128, 0, 32], W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+  const M = [47, 125, 70], W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
   const band = () => { doc.setFillColor(M[0], M[1], M[2]); doc.rect(0, 0, W, 44, 'F'); doc.setTextColor(255); doc.setFontSize(14); doc.text('Summit Hotels and Resorts', 30, 20);
     doc.setFontSize(10); doc.text(title, 30, 35); doc.setFontSize(8); doc.text('Generated on ' + stamp, W - 30, 35, { align: 'right' }); doc.setTextColor(0); };
   const money = [2, 3, 4, 9, 10];
@@ -881,7 +881,7 @@ async function download(which, fmt, share) {
     const pick = (r) => d.pdfCols.map((i) => (i === d.money ? 'Rs ' + Number(r[i]).toLocaleString('en-IN') : String(r[i] ?? '')));
     doc.autoTable({
       head: [pick(d.head).map((h, i) => (d.pdfCols[i] === d.money ? 'Amount' : h))], body: d.body.map(pick), startY: 62,
-      styles: { fontSize: 7.5, cellPadding: 3, overflow: 'linebreak' }, headStyles: { fillColor: [133, 22, 27] },
+      styles: { fontSize: 7.5, cellPadding: 3, overflow: 'linebreak' }, headStyles: { fillColor: [47, 125, 70] },
       margin: { left: 30, right: 30 },
       didDrawPage: () => { doc.setFontSize(8); doc.setTextColor(120); doc.text('Page ' + doc.internal.getNumberOfPages(), 780, 580); },
     });
@@ -906,7 +906,7 @@ function snapshotTable(title, sub, head, body, name) {
   const fit = (t, w) => { t = String(t); if (g.measureText(t).width <= w) return t; while (t && g.measureText(t + '…').width > w) t = t.slice(0, -1); return t + '…'; };
   [head, ...rows].forEach((r, i) => {
     const y = top + i * rowH;
-    g.fillStyle = i === 0 ? '#85161b' : i % 2 ? '#fff' : '#f8f1f2'; g.fillRect(pad, y, width - pad * 2, rowH);
+    g.fillStyle = i === 0 ? '#2f7d46' : i % 2 ? '#fff' : '#f1f8f2'; g.fillRect(pad, y, width - pad * 2, rowH);
     g.fillStyle = i === 0 ? '#fff' : '#111'; g.font = (i === 0 ? 'bold ' : '') + '13px system-ui, sans-serif';
     let x = pad;
     r.forEach((c, j) => { g.fillText(fit(c, W[j] - 10), x + 5, y + 20); x += W[j]; });
