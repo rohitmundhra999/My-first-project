@@ -121,7 +121,7 @@ function nh_layout(l = {}, items = [], value = 0) {
   const paise = n => Math.round(n * 100) / 100;
   const calc = items.map(i => { const basic = paise((Number(i.qty) || 0) * (Number(i.rate) || 0)), tax = paise(basic * (Number(i.tax) || 0) / 100); return { i, basic, tax, total: paise(basic + tax) }; });
   const total = paise(nh_sum(calc, 'total')), diff = paise((Number(value) || 0) - total);
-  return (l.warnings?.length ? `<div style="border:2px solid #c62828;color:#c62828;border-radius:8px;padding:4px 10px;margin:8px 0"><b>Check before PO or payment (${l.warnings.length})</b>${list(l.warnings)}</div>` : '') +
+  return (l.warnings?.length ? `<div style="border:2px solid #c62828;color:#c62828;border-radius:8px;padding:4px 10px;margin:8px 0"><b>Check before PO or payment (${l.warnings.length})</b>${list(l.warnings.map(x => x.replace(/\s*Set \w+ to 0 per instructions\./i, '')))}</div>` : '') +
     (l.facts?.length ? fold('Particulars', nh_table(['', ''], l.facts.map(f => [nh_esc(f.label), nh_esc(f.value)]))) : '') +
     (l.rows?.length ? fold('Schedule as in the work order', nh_table((l.columns || []).map(nh_esc), l.rows.map(r => (r.cells || []).map(nh_esc))), true) : '') +
     (calc.length ? fold('Calculation check', nh_table(['Item', 'Qty', 'Rate', 'Basic', 'Tax', 'Total'],
