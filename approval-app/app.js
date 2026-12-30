@@ -2652,7 +2652,7 @@ function renderVendors() {
 const IF = { vendor: '', vtext: '', cluster: '', unit: '', q: '' };
 // Cluster of a unit, from the same list the other reports use (sent by the server with the reports)
 const unitMapNow = () => (state.reports && state.reports.unitMap) || [];
-const clusterOf = (unit) => (unitMapNow().find((x) => x[1] === unit) || ['Other'])[0];
+const clusterOf = (unit) => { const n = repUnitOf(unit); return (unitMapNow().find((x) => x[1] === n) || ['Other'])[0]; };   // the invoice list has sheet names ("NORTH STAR"), the map has report names
 function clusterSelect(id, current, units) {
   const have = new Set(units.map(clusterOf));
   const list = [...new Set(unitMapNow().map((x) => x[0]).concat('Other'))].filter((c) => have.has(c));
