@@ -3738,7 +3738,12 @@ function nhState_() {
   const sh = SpreadsheetApp.openById(PAY_BOOK).getSheetByName('Form Responses 1');
   const form = sh.getDataRange().getDisplayValues().slice(1).filter(r => r[0] && r[2]).map(r => Object.assign(
     { key: r[0], amount: nhNum_(r[2]), date: r[3], payee: vn(r[4]), desc: r[7], ref: r[8], doc: r[13], status: r[25] || 'PENDING' }, links[r[0]] || { wo: '', stage: '' }));
-  return { vendors: names, bills: bills, wos: wos, pays: pays, form: form };
+  const cancelled = poCancelIndex_(), byNo = {};
+  book_().getSheetByName(PO_CFG.POS).getDataRange().getDisplayValues().slice(1).forEach(r => {   // one row per line; B PO no, C link, D time, E vendor, G PO total
+    const no = String(r[1]).trim();
+    if (no && !cancelled[no.toUpperCase()]) byNo[no] = { no: no, link: r[2], date: String(r[3]).slice(0, 10), vendor: vn(String(r[4]).trim()), total: nhNum_(r[6]) };
+  });
+  return { vendors: names, bills: bills, wos: wos, pays: pays, form: form, pos: Object.keys(byNo).map(k => byNo[k]) };
 }
 
 // Money already asked for against a work order (app requests and linked Google Form payments).
@@ -3854,8 +3859,9 @@ function nhRaise_(user, req) {
     if (asked + amount > bill.net + 0.5) fail_('This is more than the balance of this bill.');
     if (nhUsed_(s, p.wo) + amount > s.wos.find(w => w.id === p.wo).value + 0.5) fail_('This is more than the work order balance.');
     p.stage = bill.stage;
-  } else nhRoom_(s, p.wo, p.stage, amount);
-  const target = s.wos.find(w => w.id === p.wo), payee = target.vendor;
+  } else if (p.stage) nhRoom_(s, p.wo, p.stage, amount);
+  else if (!s.pos.some(x => x.no === p.wo)) fail_('Payment stage not found.');
+  const target = nhWoRoom_(s, p.wo, p.stage ? 0 : amount), payee = target.vendor;
   if (nhClosed_() && !target.po) fail_('Make the PO first. No payment without a PO.');
   nhTab_('NH PAYMENTS').appendRow(['PR-' + Date.now(), nhNow_(), u.email, p.wo, p.stage, String(amount), payee, nhText_(p.account),
     nhText_(p.ifsc).toUpperCase(), nhText_(p.desc), nhFile_(req.file), 'PENDING', '', '', '', '', '', bill ? bill.id : '']);
@@ -3899,8 +3905,8 @@ const OLD_LAST = '2027-01-15';
 const nhClosed_ = () => Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd') > OLD_LAST;
 const nhRef_ = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 function nhWoRoom_(s, woId, amount) {
-  const wo = s.wos.find(w => w.id === woId) || fail_('Work order not found.');
-  if (nhUsed_(s, woId) + amount > wo.value + 0.5) fail_('This is more than the work order balance.');
+  const po = s.pos.find(p => p.no === woId), wo = s.wos.find(w => w.id === woId) || (po && { vendor: po.vendor, value: po.total, po: po.no }) || fail_('Work order or PO not found.');
+  if (wo.value > 0 && nhUsed_(s, woId) + amount > wo.value + 1) fail_('This is more than the balance of this ' + (po ? 'PO.' : 'work order.'));
   return wo;
 }
 function nhReadProof_(user, req) {
@@ -3915,7 +3921,7 @@ function nhOld_(user, req) {
   const p = req.pay, amount = nhNum_(p.amount), ref = nhText_(p.ref), key = nhRef_(ref), date = nhText_(p.date), s = nhState_();
   const wo = p.wo ? nhWoRoom_(s, p.wo, amount) : null;
   const typed = wo ? wo.vendor : nhText_(String(p.vendor || '').replace(/\s+/g, ' ')), payee = nhVendor_(typed, s.vendors) || typed;
-  if (!payee || !(amount > 0) || !date || !key) fail_('Vendor or work order, amount, date and UTR are needed (type CASH for cash).');
+  if (!payee || !(amount > 0) || !date || !key) fail_('Vendor, work order or PO, amount, date and UTR are needed (type CASH for cash).');
   if (!req.file) fail_('Please upload the payment proof.');
   const live = s.pays.filter(x => !/REJECT/i.test(x.status));
   if (key === 'CASH') { if (live.some(x => x.payee === payee && x.amount === amount && x.paidOn === date)) fail_('This cash payment is already entered.'); }
