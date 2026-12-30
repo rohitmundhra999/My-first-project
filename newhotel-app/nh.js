@@ -6,7 +6,7 @@ const nh_link = (u, t) => /^https:\/\//.test(u) ? `<a href="${nh_esc(u)}" target
 const nhMsg = t => { const m = document.getElementById('nhMsg'); if (m) m.textContent = t; };
 async function nhApi(action, data = {}) {
   nhMsg('Please wait…');
-  try { const r = await window.nhApiRaw(action, data); nhMsg(''); return r.data; } catch (e) { nhMsg(e.message); throw e; }
+  try { const r = await window.nhApiRaw(action, data); nhMsg(''); if (r.data?.pos) r.data.pos = r.data.pos.filter(p => p.total > 0); return r.data; } catch (e) { nhMsg(e.message); throw e; }
 }
 let nhBusy = false;
 async function nh_act(action, data) {
