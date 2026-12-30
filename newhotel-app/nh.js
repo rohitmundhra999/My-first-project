@@ -14,7 +14,20 @@ function nhRender() {
   box.innerHTML = '<p id="nhMsg" class="sub"></p>' + (S ? NH_VIEWS[nhTab === 'wo' ? 'Work orders' : 'Payments']() : '');
 }
 async function nhShow(tab) { nhTab = tab; nhRender(); nhMsg('Loading…'); S = await nhApi('nhLoad'); nhRender(); }
-const nh_readFile = f => new Promise(res => { if (!f) return res(null); const r = new FileReader(); r.onload = () => res({ name: f.name, type: f.type, data: r.result.split(',')[1] }); r.readAsDataURL(f); });
+const nh_readFile = f => new Promise(res => { if (!f) return res(null); const r = new FileReader(); r.onload = () => res({ name: f.name, type: f.type || NH_MIME[nh_ext(f.name)] || 'application/octet-stream', data: r.result.split(',')[1] }); r.readAsDataURL(f); });
+const nh_ext = n => n.split('.').pop().toLowerCase();
+const NH_MIME = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic', heif: 'image/heif' };
+// Text of Excel / Word / text files, so AI can read them; '' for PDF and photos (sent as they are).
+async function nh_text(f) {
+  const ext = nh_ext(f.name);
+  if (/^(xlsx|xlsm|xls|ods|csv)$/.test(ext)) {
+    await loadLibs('xlsx');
+    const wb = XLSX.read(await f.arrayBuffer());
+    return wb.SheetNames.map(n => XLSX.utils.sheet_to_csv(wb.Sheets[n], { blankrows: false })).join('\n');
+  }
+  if (ext === 'docx') { await loadLibs('docx'); return (await mammoth.extractRawText({ arrayBuffer: await f.arrayBuffer() })).value; }
+  return ext === 'txt' ? f.text() : '';
+}
 const nh_live = p => !/REJECT/i.test(p.status);
 const nh_all = () => S.pays.concat(S.form);
 const nh_used = (wo, stage) => nh_all().filter(p => p.wo === wo && nh_live(p) && (stage === undefined || p.stage === stage)).reduce((t, p) => t + p.amount, 0);
@@ -43,31 +56,32 @@ const nh_field = (id, label, type = 'text') => `<label>${label}<input id="${id}"
 const nh_stageRow = (s = {}) => `<div class="row stage"><input placeholder="Stage (e.g. Advance)" value="${nh_esc(s.name)}"><input placeholder="Amount ₹" inputmode="decimal" value="${nh_esc(s.amount)}"></div>`;
 function nh_woForm() {
   nh_woFile = null;
-  document.getElementById('form').innerHTML = `<div class="card"><label>Upload work order (PDF or photo)<input type="file" accept="application/pdf,image/*" onchange="nh_readWO(this)"></label>
-    ${nh_field('no', 'Work order no.')}${nh_field('date', 'Date')}${nh_field('vendor', 'Vendor')}<label>Work type<input id="type" list="types"></label><datalist id="types"><option>MEP<option>Interior<option>Civil</datalist>
+  document.getElementById('form').innerHTML = `<div class="card"><label>Upload work order (PDF, Excel, Word or photo)<input type="file" accept="application/pdf,image/*,.xlsx,.xls,.xlsm,.ods,.csv,.docx,.txt" onchange="nh_readWO(this)"></label>
+    ${nh_field('no', 'Work order no.')}${nh_field('date', 'Date')}<label>Vendor<input id="vendor" list="vendors"></label><datalist id="vendors">${S.vendors.map(v => `<option value="${nh_esc(v)}">`).join('')}</datalist>${nh_field('address', 'Vendor address (new vendor)')}${nh_field('phone', 'Vendor phone (new vendor)')}<label>Work type<input id="type" list="types"></label><datalist id="types"><option>MEP<option>Interior<option>Civil</datalist>
     ${nh_field('desc', 'Description')}${nh_field('value', 'Total value ₹')}<p>Payment stages</p><div id="stages">${nh_stageRow()}${nh_stageRow()}</div>
     <p><button onclick="document.getElementById('stages').insertAdjacentHTML('beforeend', nh_stageRow())">+ Stage</button> <button onclick="nh_saveWO()">Save</button></p></div>`;
 }
 async function nh_readWO(input) {
   nh_woFile = await nh_readFile(input.files[0]);
   if (!nh_woFile) return;
-  const w = await nhApi('nhReadWO', { file: nh_woFile });
-  ['no', 'date', 'vendor', 'type', 'desc', 'value'].forEach(k => document.getElementById(k).value = w[k] || '');
+  const text = await nh_text(input.files[0]);
+  const w = await nhApi('nhReadWO', text ? { text } : { file: nh_woFile });
+  ['no', 'date', 'vendor', 'address', 'phone', 'type', 'desc', 'value'].forEach(k => document.getElementById(k).value = w[k] || '');
   if (w.stages?.length) document.getElementById('stages').innerHTML = w.stages.map(nh_stageRow).join('');
 }
 function nh_saveWO() {
-  const wo = Object.fromEntries(['no', 'date', 'vendor', 'type', 'desc', 'value'].map(k => [k, document.getElementById(k).value]));
+  const wo = Object.fromEntries(['no', 'date', 'vendor', 'address', 'phone', 'type', 'desc', 'value'].map(k => [k, document.getElementById(k).value]));
   wo.stages = [...document.querySelectorAll('.stage')].map(d => ({ name: d.children[0].value, amount: d.children[1].value }));
   nh_act('nhSaveWO', { wo, file: nh_woFile });
 }
 function nh_payForm() {
   if (!S.wos.length) return document.getElementById('msg').textContent = 'Add a work order first.';
-  document.getElementById('form').innerHTML = `<div class="card"><label>Work order and stage<select id="ws">${nh_stageOptions()}</select></label>${nh_field('amount', 'Amount ₹')}${nh_field('payee', 'Beneficiary name')}
-    ${nh_field('account', 'Account no.')}${nh_field('ifsc', 'IFSC code')}${nh_field('pdesc', 'Description')}<label>Bill / proforma<input id="doc" type="file" accept="application/pdf,image/*"></label><p><button onclick="nh_raise()">Send for approval</button></p></div>`;
+  document.getElementById('form').innerHTML = `<div class="card"><label>Work order and stage<select id="ws">${nh_stageOptions()}</select></label>${nh_field('amount', 'Amount ₹')}
+    ${nh_field('account', 'Account no.')}${nh_field('ifsc', 'IFSC code')}${nh_field('pdesc', 'Description')}<label>Bill / proforma<input id="doc" type="file"></label><p><button onclick="nh_raise()">Send for approval</button></p></div>`;
 }
 async function nh_raise() {
   const [wo, stage] = document.getElementById('ws').value.split('|');
-  nh_act('nhRaise', { pay: { wo, stage, amount: document.getElementById('amount').value, payee: document.getElementById('payee').value, account: document.getElementById('account').value, ifsc: document.getElementById('ifsc').value, desc: document.getElementById('pdesc').value }, file: await nh_readFile(document.getElementById('doc').files[0]) });
+  nh_act('nhRaise', { pay: { wo, stage, amount: document.getElementById('amount').value, account: document.getElementById('account').value, ifsc: document.getElementById('ifsc').value, desc: document.getElementById('pdesc').value }, file: await nh_readFile(document.getElementById('doc').files[0]) });
 }
 function nh_decide(id, approve) {
   const remark = approve ? '' : prompt('Reason for rejecting');

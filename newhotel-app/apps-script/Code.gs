@@ -3711,15 +3711,21 @@ function nhFile_(f) {
   return file.getUrl();
 }
 
+// One spelling per vendor everywhere: the name in the VENDORS tab.
+const nhKey_ = v => String(v || '').toUpperCase().replace(/^\s*M\/S\.?/, '').replace(/\([^)]*\)/g, '').replace(/&/g, 'AND')
+  .replace(/\b(PRIVATE|PVT|LIMITED|LTD|LLP)\b/g, '').replace(/[^A-Z0-9]/g, '');
+function nhVendor_(name, names) { const k = nhKey_(name); return k ? names.find(n => nhKey_(n) === k) : ''; }
+
 function nhState_() {
-  const wos = nhRows_('NH WORK ORDERS').map(x => ({ id: x.r[0], no: x.r[3], date: x.r[4], vendor: x.r[5], type: x.r[6], desc: x.r[7], value: nhNum_(x.r[8]), file: x.r[10], stages: JSON.parse(x.r[11] || '[]') }));
-  const pays = nhRows_('NH PAYMENTS').map(x => ({ id: x.r[0], at: x.r[1], by: x.r[2], wo: x.r[3], stage: x.r[4], amount: nhNum_(x.r[5]), payee: x.r[6], account: x.r[7], ifsc: x.r[8], desc: x.r[9], doc: x.r[10], status: x.r[11], decidedBy: x.r[12], decidedOn: x.r[13], remark: x.r[14], paidOn: x.r[15], ref: x.r[16], row: x.row }));
+  const names = vendors_(book_()).list.map(v => v[0]), vn = n => nhVendor_(n, names) || n;
+  const wos = nhRows_('NH WORK ORDERS').map(x => ({ id: x.r[0], no: x.r[3], date: x.r[4], vendor: vn(x.r[5]), type: x.r[6], desc: x.r[7], value: nhNum_(x.r[8]), file: x.r[10], stages: JSON.parse(x.r[11] || '[]') }));
+  const pays = nhRows_('NH PAYMENTS').map(x => ({ id: x.r[0], at: x.r[1], by: x.r[2], wo: x.r[3], stage: x.r[4], amount: nhNum_(x.r[5]), payee: vn(x.r[6]), account: x.r[7], ifsc: x.r[8], desc: x.r[9], doc: x.r[10], status: x.r[11], decidedBy: x.r[12], decidedOn: x.r[13], remark: x.r[14], paidOn: x.r[15], ref: x.r[16], row: x.row }));
   const links = {};
   nhRows_('NH FORM LINKS').forEach(x => links[x.r[0]] = { wo: x.r[1], stage: x.r[2] });
   const sh = SpreadsheetApp.openById(PAY_BOOK).getSheetByName('Form Responses 1');
   const form = sh.getDataRange().getDisplayValues().slice(1).filter(r => r[0] && r[2]).map(r => Object.assign(
-    { key: r[0], amount: nhNum_(r[2]), date: r[3], payee: r[4], desc: r[7], ref: r[8], doc: r[13], status: r[25] || 'PENDING' }, links[r[0]] || { wo: '', stage: '' }));
-  return { wos: wos, pays: pays, form: form };
+    { key: r[0], amount: nhNum_(r[2]), date: r[3], payee: vn(r[4]), desc: r[7], ref: r[8], doc: r[13], status: r[25] || 'PENDING' }, links[r[0]] || { wo: '', stage: '' }));
+  return { vendors: names, wos: wos, pays: pays, form: form };
 }
 
 // Money already asked for against a work order (app requests and linked Google Form payments).
@@ -3735,19 +3741,14 @@ function nhRoom_(s, woId, stage, amount) {
 }
 
 function nhReadWO_(user, req) {
-  const u = nhWho_(user);
-  if (!u.raise) fail_('Not allowed.');
-  const key = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
-  if (!key) fail_('Auto-read is not set up yet. Please type the details.');
-  const prompt = 'This is a work order for a hotel under construction. Read the work order number, date (dd-mm-yyyy), vendor, type of work (MEP, Interior, Civil or other), a short description, total value in rupees including tax, and the payment stages from the payment terms with the rupee amount of each.';
+  if (!nhWho_(user).raise) fail_('Not allowed.');
+  const file = req.text ? { text: 'Work order (from a file):\n' + String(req.text).slice(0, 60000) } : { inline_data: { mime_type: req.file.type, data: req.file.data } };
+  const prompt = 'This is a work order, quotation or purchase document for a hotel under construction. Read the work order number, date (dd-mm-yyyy), ' +
+    'vendor (the supplier or contractor, not the hotel), vendor address and phone, type of work (MEP, Interior, Civil or other), a short description, ' +
+    'total value in rupees including tax, and the payment stages from the payment terms with the rupee amount of each. Leave empty what is not there.';
   const S = { type: 'STRING' }, N = { type: 'NUMBER' };
-  const body = { contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType: req.file.type, data: req.file.data } }] }],
-    generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: { type: 'OBJECT',
-      properties: { no: S, date: S, vendor: S, type: S, desc: S, value: N, stages: { type: 'ARRAY', items: { type: 'OBJECT', properties: { name: S, amount: N } } } } } } };
-  const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
-    { method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body), muteHttpExceptions: true });
-  if (res.getResponseCode() !== 200) fail_('Auto-read failed. Please type the details.');
-  return JSON.parse(JSON.parse(res.getContentText()).candidates[0].content.parts[0].text);
+  return { data: geminiJson_([{ text: prompt }, file], { type: 'OBJECT', properties: { no: S, date: S, vendor: S, address: S, phone: S, type: S, desc: S, value: N,
+    stages: { type: 'ARRAY', items: { type: 'OBJECT', properties: { name: S, amount: N } } } } }, AI_CFG.MODELS) };
 }
 
 function nhSaveWO_(user, req) {
@@ -3758,8 +3759,10 @@ function nhSaveWO_(user, req) {
   if (!w.vendor || !(value > 0) || !stages.length) fail_('Vendor, value and at least one payment stage are needed.');
   if (stages.reduce((t, x) => t + x.amount, 0) > value + 0.5) fail_('The stages add up to more than the work order value.');
   if (new Set(stages.map(x => x.name)).size !== stages.length) fail_('Two stages have the same name.');
-  if (w.no && nhRows_('NH WORK ORDERS').some(x => x.r[3] === nhText_(w.no) && x.r[5].toLowerCase() === String(w.vendor).trim().toLowerCase())) fail_('This work order is already added.');
-  nhTab_('NH WORK ORDERS').appendRow(['WO-' + Date.now(), nhNow_(), u.email, nhText_(w.no), nhText_(w.date), nhText_(w.vendor), nhText_(w.type), nhText_(w.desc), String(value),
+  const typed = nhText_(String(w.vendor).replace(/\s+/g, ' ')), known = nhVendor_(typed, vendors_(book_()).list.map(v => v[0])), vendor = known || typed;
+  if (w.no && nhRows_('NH WORK ORDERS').some(x => x.r[3] === nhText_(w.no) && nhKey_(x.r[5]) === nhKey_(vendor))) fail_('This work order is already added.');
+  if (!known) book_().getSheetByName(PO_CFG.VENDORS).appendRow([new Date(), vendor, nhText_(w.address), nhText_(w.phone), '', nhText_(w.type)]);
+  nhTab_('NH WORK ORDERS').appendRow(['WO-' + Date.now(), nhNow_(), u.email, nhText_(w.no), nhText_(w.date), vendor, nhText_(w.type), nhText_(w.desc), String(value),
     stages.map(x => x.name + ': ' + x.amount).join('; '), nhFile_(req.file), JSON.stringify(stages)]);
 }
 
@@ -3767,9 +3770,11 @@ function nhRaise_(user, req) {
   const u = nhWho_(user);
   if (!u.raise) fail_('Not allowed.');
   const p = req.pay, amount = nhNum_(p.amount);
-  if (!(amount > 0) || !p.payee) fail_('Amount and beneficiary are needed.');
-  nhRoom_(nhState_(), p.wo, p.stage, amount);
-  nhTab_('NH PAYMENTS').appendRow(['PR-' + Date.now(), nhNow_(), u.email, p.wo, p.stage, String(amount), nhText_(p.payee), nhText_(p.account),
+  if (!(amount > 0)) fail_('Amount is needed.');
+  const s = nhState_();
+  nhRoom_(s, p.wo, p.stage, amount);
+  const payee = s.wos.find(w => w.id === p.wo).vendor;
+  nhTab_('NH PAYMENTS').appendRow(['PR-' + Date.now(), nhNow_(), u.email, p.wo, p.stage, String(amount), payee, nhText_(p.account),
     nhText_(p.ifsc).toUpperCase(), nhText_(p.desc), nhFile_(req.file), 'PENDING', '', '', '', '', '']);
 }
 
