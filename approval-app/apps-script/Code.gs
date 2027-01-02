@@ -1318,6 +1318,7 @@ function storeUnits_(user) {
 
 /** Returns the unit name if this person may work on it, otherwise stops with an error. */
 function checkUnit_(user, unit) {
+  if (user === FS_SYS && SG.ON && normU_(unit) === normU_(SG.UNIT)) return SG.UNIT;   // background copy of Singalila's store
   const mine = storeUnits_(user);
   const hit = mine.find(u => normU_(u) === normU_(unit));
   if (!normU_(unit) || !hit) {
